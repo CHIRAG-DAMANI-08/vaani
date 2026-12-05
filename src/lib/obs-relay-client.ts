@@ -1,6 +1,12 @@
 import OBSWebSocket from "obs-websocket-js";
 import type { SessionSnapshot } from "./stream-session";
 import { logger } from "./logger";
+import {
+  DEFAULT_LATENCY_MODE,
+  isValidLatencyMode,
+  type LatencyMode,
+} from "./latency-mode";
+import { DEFAULT_SPEAKER, clampPace, normalizeSpeaker } from "./tts-config";
 
 export type RTMPChannelStatus = {
   channelId: string;
@@ -15,13 +21,12 @@ export type RTMPSnapshot = {
 };
 
 type ConnectionState = "connected" | "disconnected" | "reconnecting" | "unconfigured";
-
-type StageState = { status: string; value: string };
+export type RelayConnectionState = "connecting" | "connected" | "reconnecting" | "disconnected";
 
 export type PipelineUpdate = {
   stage: string;
   status: string;
-  data?: any;
+  data?: Record<string, unknown>;
 };
 
 export type PipelineResult = {
@@ -39,28 +44,43 @@ export type AudioLevel = {
   bufferPercent: number;
 };
 
+type ClerkWindow = Window & {
+  Clerk?: {
+    session?: {
+      getToken?: () => Promise<string | null>;
+    };
+  };
+};
+
 class OBSRelayManager {
   private static instance: OBSRelayManager;
   private relayWs: WebSocket | null = null;
   private obsClient: OBSWebSocket = new OBSWebSocket();
   private credentials: { host: string; port: number; password?: string } | null = null;
-  
+
   private retryCount = 0;
-  private maxRetries = 5;
+  private maxObsRetries = 5;
   private backoffDelays = [2000, 4000, 8000, 16000, 30000];
   private retryTimeout: NodeJS.Timeout | null = null;
-  
+
+  private relayRetryCount = 0;
+  private relayRetryTimeout: NodeJS.Timeout | null = null;
+  private intentionalClose = false;
+
   public state: ConnectionState = "unconfigured";
+  public relayState: RelayConnectionState = "disconnected";
   private listeners: Set<(state: ConnectionState) => void> = new Set();
-  
+  private relayStateListeners: Set<(state: RelayConnectionState) => void> = new Set();
+
   // ── Streaming state ──
   private _isStreaming = false;
   private streamListeners: Set<(streaming: boolean) => void> = new Set();
-  
+
   // ── Session snapshot ──
   private _sessionSnapshot: SessionSnapshot | null = null;
   private _rtmpSnapshot: RTMPSnapshot | null = null;
-  private _translationSource: string = "mic_only";
+  private _translationSource = "mic_only";
+  private _latencyMode: LatencyMode = DEFAULT_LATENCY_MODE;
   private snapshotListeners: Set<(snapshot: SessionSnapshot) => void> = new Set();
 
   // ── Pipeline events ──
@@ -75,10 +95,6 @@ class OBSRelayManager {
   private _audioLevel: AudioLevel = { rms: 0, zcr: 0, vadStatus: "silent", bufferPercent: 0 };
   private audioLevelListeners: Set<(level: AudioLevel) => void> = new Set();
 
-  // ── Audio capture ──
-  private mediaRecorder: MediaRecorder | null = null;
-  private audioChunkInterval: NodeJS.Timeout | null = null;
-  
   private isConnectingOBS = false;
 
   private constructor() {}
@@ -90,12 +106,18 @@ class OBSRelayManager {
     return OBSRelayManager.instance;
   }
 
-  // ── Connection state subscriptions ──
+  // ── Subscriptions ──
 
   public subscribe(listener: (state: ConnectionState) => void) {
     this.listeners.add(listener);
     listener(this.state);
     return () => this.listeners.delete(listener);
+  }
+
+  public subscribeRelayState(listener: (state: RelayConnectionState) => void) {
+    this.relayStateListeners.add(listener);
+    listener(this.relayState);
+    return () => this.relayStateListeners.delete(listener);
   }
 
   public subscribeStreaming(listener: (streaming: boolean) => void) {
@@ -138,11 +160,24 @@ class OBSRelayManager {
 
   // ── Getters ──
 
-  get isStreaming() { return this._isStreaming; }
-  get sessionSnapshot() { return this._sessionSnapshot; }
-  get rtmpSnapshot() { return this._rtmpSnapshot; }
-  get translationSource() { return this._translationSource; }
-  get audioLevel() { return this._audioLevel; }
+  get isStreaming() {
+    return this._isStreaming;
+  }
+  get sessionSnapshot() {
+    return this._sessionSnapshot;
+  }
+  get rtmpSnapshot() {
+    return this._rtmpSnapshot;
+  }
+  get translationSource() {
+    return this._translationSource;
+  }
+  get latencyMode() {
+    return this._latencyMode;
+  }
+  get audioLevel() {
+    return this._audioLevel;
+  }
 
   // ── Notifications ──
 
@@ -157,6 +192,13 @@ class OBSRelayManager {
     }
   }
 
+  private setRelayState(newState: RelayConnectionState) {
+    if (this.relayState !== newState) {
+      this.relayState = newState;
+      this.relayStateListeners.forEach((l) => l(newState));
+    }
+  }
+
   private setStreaming(streaming: boolean) {
     if (this._isStreaming !== streaming) {
       this._isStreaming = streaming;
@@ -164,20 +206,59 @@ class OBSRelayManager {
     }
   }
 
+  private syncPreferencesToRelay() {
+    try {
+      const rawSpeaker = localStorage.getItem("vaani_tts_speaker");
+      const speaker = normalizeSpeaker(rawSpeaker) ?? DEFAULT_SPEAKER;
+      if (rawSpeaker && speaker !== rawSpeaker) {
+        localStorage.setItem("vaani_tts_speaker", speaker);
+      }
+      const rawPace = parseFloat(localStorage.getItem("vaani_tts_pace") || "1.0");
+      const pace = clampPace(Number.isFinite(rawPace) ? rawPace : 1.0);
+      const sourceLang = localStorage.getItem("vaani_source_lang") || "auto";
+      this.setTTSSettings({ speaker, pace, sourceLang });
+
+      const savedLatency = localStorage.getItem("vaani_latency_mode");
+      if (savedLatency && isValidLatencyMode(savedLatency)) {
+        this._latencyMode = savedLatency;
+      }
+      this.notifyRelay({ type: "SET_LATENCY_MODE", mode: this._latencyMode });
+
+      const savedSource = localStorage.getItem("vaani_translation_source");
+      if (
+        savedSource === "mic_only" ||
+        savedSource === "desktop_only" ||
+        savedSource === "mixed"
+      ) {
+        this._translationSource = savedSource;
+      }
+      if (this._translationSource) {
+        this.notifyRelay({ type: "SET_TRANSLATION_SOURCE", source: this._translationSource });
+      }
+    } catch (e) {
+      logger.debug({ err: e }, "Preferences sync failed");
+    }
+  }
+
   // ── Relay WebSocket ──
 
   public async initRelay() {
-    if (this.relayWs && (this.relayWs.readyState === WebSocket.OPEN || this.relayWs.readyState === WebSocket.CONNECTING)) {
+    if (
+      this.relayWs &&
+      (this.relayWs.readyState === WebSocket.OPEN ||
+        this.relayWs.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
 
+    this.intentionalClose = false;
+    this.setRelayState(this.relayRetryCount > 0 ? "reconnecting" : "connecting");
+
     let sessionToken = "";
     try {
-      // Clerk exposes the session token via the __session cookie or getToken()
-      // We can fetch it from the Clerk-provided session endpoint
-      const Clerk = (window as any).Clerk;
-      if (Clerk?.session) {
-        sessionToken = await Clerk.session.getToken() || "";
+      const clerkWin = window as ClerkWindow;
+      if (clerkWin.Clerk?.session?.getToken) {
+        sessionToken = (await clerkWin.Clerk.session.getToken()) || "";
       }
     } catch (e) {
       logger.warn({ err: e }, "Could not get Clerk session token");
@@ -185,105 +266,94 @@ class OBSRelayManager {
 
     if (!sessionToken) {
       logger.debug("Clerk session not ready, retrying initRelay");
-      setTimeout(() => this.initRelay(), 500);
+      if (this.relayRetryTimeout) clearTimeout(this.relayRetryTimeout);
+      this.relayRetryTimeout = setTimeout(() => void this.initRelay(), 500);
       return;
     }
 
     const host = window.location.host;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    
-    // Send session token as first subprotocol (server reads it for JWT verification)
-    const protocols = sessionToken
-      ? [sessionToken, "vaani-relay-v1"]
-      : ["vaani-relay-v1"];
-    
+    const protocols = [sessionToken, "vaani-relay-v1"];
+
     this.relayWs = new WebSocket(`${protocol}//${host}/ws/relay`, protocols);
 
     this.relayWs.onopen = () => {
       logger.info("Relay WS connected");
-      this.retryCount = 0;
+      this.relayRetryCount = 0;
+      this.setRelayState("connected");
+      this.syncPreferencesToRelay();
     };
 
-    this.relayWs.onmessage = async (event) => {
+    this.relayWs.onmessage = (event: MessageEvent<string>) => {
       try {
-        const msg = JSON.parse(event.data);
+        const msg = JSON.parse(event.data) as Record<string, unknown>;
 
         if (msg.type === "PING") {
           this.relayWs?.send(JSON.stringify({ type: "PONG" }));
-
-          // Send TTS settings once connection is established
-          try {
-            const speaker = localStorage.getItem("vaani_tts_speaker") || "shubh";
-            const pace = parseFloat(localStorage.getItem("vaani_tts_pace") || "1.0");
-            const sourceLang = localStorage.getItem("vaani_source_lang") || "auto";
-            this.setTTSSettings({ speaker, pace, sourceLang });
-          } catch (e) {
-            logger.debug({ err: e }, "TTS settings sync failed");
-          }
-
+          this.syncPreferencesToRelay();
         } else if (msg.type === "OBS_CREDENTIALS") {
           this.credentials = {
-            host: msg.host,
-            port: msg.port,
-            password: msg.password,
+            host: String(msg.host || ""),
+            port: Number(msg.port || 4455),
+            password: typeof msg.password === "string" ? msg.password : undefined,
           };
-          this.connectOBS();
-
+          void this.connectOBS();
         } else if (msg.type === "CLOSE") {
           this.cleanup();
-
         } else if (msg.type === "SESSION_STARTED") {
+          const snap = msg as unknown as SessionSnapshot & { rtmp?: RTMPSnapshot };
           this.setStreaming(true);
-          this._sessionSnapshot = msg;
-          this.snapshotListeners.forEach((l) => l(msg));
-          // Track RTMP status from session
-          if (msg.rtmp) {
-            this._rtmpSnapshot = msg.rtmp;
-            this.rtmpListeners.forEach((l) => l(msg.rtmp));
+          this._sessionSnapshot = snap;
+          this.snapshotListeners.forEach((l) => l(snap));
+          if (snap.rtmp) {
+            this._rtmpSnapshot = snap.rtmp;
+            this.rtmpListeners.forEach((l) => l(snap.rtmp!));
           }
-
         } else if (msg.type === "SESSION_STOPPED") {
+          const snap = msg as unknown as SessionSnapshot;
           this.setStreaming(false);
-          this._sessionSnapshot = msg;
-          this.snapshotListeners.forEach((l) => l(msg));
-          // Clear RTMP status
+          this._sessionSnapshot = snap;
+          this.snapshotListeners.forEach((l) => l(snap));
           this._rtmpSnapshot = { active: false, channels: [] };
           this.rtmpListeners.forEach((l) => l(this._rtmpSnapshot!));
-
         } else if (msg.type === "SESSION_SNAPSHOT") {
-          this._sessionSnapshot = msg;
-          this.snapshotListeners.forEach((l) => l(msg));
-          // Update RTMP status from snapshot
-          if (msg.rtmp) {
-            this._rtmpSnapshot = msg.rtmp;
-            this.rtmpListeners.forEach((l) => l(msg.rtmp));
+          const snap = msg as unknown as SessionSnapshot & { rtmp?: RTMPSnapshot };
+          if (typeof snap.active === "boolean") {
+            this.setStreaming(snap.active);
           }
-
+          if (snap.stats?.latencyMode && isValidLatencyMode(snap.stats.latencyMode)) {
+            this._latencyMode = snap.stats.latencyMode;
+          }
+          this._sessionSnapshot = snap;
+          this.snapshotListeners.forEach((l) => l(snap));
+          if (snap.rtmp) {
+            this._rtmpSnapshot = snap.rtmp;
+            this.rtmpListeners.forEach((l) => l(snap.rtmp!));
+          }
         } else if (msg.type === "PIPELINE_STAGE_UPDATE") {
-          this.pipelineListeners.forEach((l) => l(msg));
-
+          const update = msg as unknown as PipelineUpdate;
+          this.pipelineListeners.forEach((l) => l(update));
         } else if (msg.type === "PIPELINE_RESULT") {
-          this.pipelineResultListeners.forEach((l) => l(msg));
-
+          const result = msg as unknown as PipelineResult;
+          this.pipelineResultListeners.forEach((l) => l(result));
         } else if (msg.type === "PIPELINE_ERROR") {
-          this.errorListeners.forEach((l) => l(msg.error));
-
+          this.errorListeners.forEach((l) => l(String(msg.error || "Pipeline error")));
         } else if (msg.type === "GO_LIVE_ERROR") {
           this.setStreaming(false);
-          this.errorListeners.forEach((l) => l(msg.error));
-
+          this.errorListeners.forEach((l) => l(String(msg.error || "Go Live failed")));
         } else if (msg.type === "RTMP_ERROR") {
-          this.errorListeners.forEach((l) => l(`RTMP: ${msg.error}`));
-
+          this.errorListeners.forEach((l) => l(`RTMP: ${String(msg.error || "Error")}`));
         } else if (msg.type === "RTMP_CHANNEL_ERROR") {
-          this.errorListeners.forEach((l) => l(`RTMP Channel ${msg.channelId}: ${msg.error}`));
-
+          this.errorListeners.forEach((l) =>
+            l(`RTMP Channel ${String(msg.channelId || "")}: ${String(msg.error || "Error")}`)
+          );
         } else if (msg.type === "AUDIO_LEVEL") {
           this._audioLevel = {
-            rms: msg.rms,
-            zcr: msg.zcr,
-            vadStatus: msg.vadStatus,
-            bufferPercent: msg.bufferPercent,
+            rms: Number(msg.rms || 0),
+            zcr: Number(msg.zcr || 0),
+            vadStatus:
+              msg.vadStatus === "speech" || msg.vadStatus === "noise" ? msg.vadStatus : "silent",
+            bufferPercent: Number(msg.bufferPercent || 0),
           };
           this.audioLevelListeners.forEach((l) => l(this._audioLevel));
         }
@@ -295,19 +365,22 @@ class OBSRelayManager {
     this.relayWs.onclose = () => {
       this.relayWs = null;
       logger.info("Relay WS closed");
-      
-      // Auto-reconnect with backoff
-      if (this.retryCount < this.maxRetries) {
-        const delay = this.backoffDelays[this.retryCount] || 30000;
-        this.retryCount++;
-        logger.info({ delay, attempt: this.retryCount, maxAttempts: this.maxRetries }, "Retrying relay connection");
-        setTimeout(() => this.initRelay(), delay);
-      } else {
-        logger.error("Max relay retries reached");
-        if (this._isStreaming) {
-          this.setStreaming(false);
-        }
+
+      if (this.intentionalClose) {
+        this.setRelayState("disconnected");
+        return;
       }
+
+      const baseDelay =
+        this.backoffDelays[Math.min(this.relayRetryCount, this.backoffDelays.length - 1)] ||
+        30000;
+      const jitter = Math.round(Math.random() * 500);
+      const delay = baseDelay + jitter;
+      this.relayRetryCount++;
+      this.setRelayState("reconnecting");
+      logger.info({ delay, attempt: this.relayRetryCount }, "Retrying relay connection");
+      if (this.relayRetryTimeout) clearTimeout(this.relayRetryTimeout);
+      this.relayRetryTimeout = setTimeout(() => void this.initRelay(), delay);
     };
   }
 
@@ -320,7 +393,9 @@ class OBSRelayManager {
 
     try {
       if (this.obsClient) {
-        try { await this.obsClient.disconnect(); } catch (e) {
+        try {
+          await this.obsClient.disconnect();
+        } catch (e) {
           logger.debug({ err: e }, "OBS disconnect during reconnect failed");
         }
       }
@@ -334,15 +409,15 @@ class OBSRelayManager {
       this.retryCount = 0;
       this.setState("connected");
       this.notifyRelay({ type: "OBS_CONNECTED" });
-      
-      // Hook up default disconnect handlers
+
       this.obsClient.once("ConnectionClosed", () => this.handleOBSDisconnect("CONNECTION_LOST"));
       this.obsClient.once("ConnectionError", () => this.handleOBSDisconnect("CONNECTION_ERROR"));
-      
-    } catch (err: any) {
+    } catch (err: unknown) {
       this.isConnectingOBS = false;
       let reason = "CONNECTION_ERROR";
-      if (err?.code === 4009) reason = "AUTH_FAILED";
+      if (typeof err === "object" && err !== null && "code" in err && err.code === 4009) {
+        reason = "AUTH_FAILED";
+      }
       this.handleOBSDisconnect(reason);
     }
   }
@@ -352,19 +427,19 @@ class OBSRelayManager {
     this.setState("disconnected");
     this.notifyRelay({ type: "OBS_DISCONNECTED", reason });
 
-    if (this.retryCount < this.maxRetries) {
+    if (this.retryCount < this.maxObsRetries) {
       this.setState("reconnecting");
       const delay = this.backoffDelays[this.retryCount];
       this.retryCount++;
       if (this.retryTimeout) clearTimeout(this.retryTimeout);
-      this.retryTimeout = setTimeout(() => this.connectOBS(), delay);
+      this.retryTimeout = setTimeout(() => void this.connectOBS(), delay);
     }
   }
 
   public retryNow() {
     this.retryCount = 0;
     if (this.retryTimeout) clearTimeout(this.retryTimeout);
-    this.connectOBS();
+    void this.connectOBS();
   }
 
   // ── Go Live / Stop Stream ──
@@ -374,11 +449,15 @@ class OBSRelayManager {
     this.relayWs.send(JSON.stringify({ type: "STOP_STREAM" }));
   }
 
-
   // ── Relay Communication ──
 
   public setTranslationSource(source: string) {
     this._translationSource = source;
+    try {
+      localStorage.setItem("vaani_translation_source", source);
+    } catch {
+      // ignore storage errors
+    }
     this.notifyRelay({ type: "SET_TRANSLATION_SOURCE", source });
   }
 
@@ -386,18 +465,37 @@ class OBSRelayManager {
     this.notifyRelay({ type: "SET_TTS_SETTINGS", ...settings });
   }
 
-  private notifyRelay(msg: any) {
+  public setLatencyMode(mode: LatencyMode) {
+    this._latencyMode = mode;
+    try {
+      localStorage.setItem("vaani_latency_mode", mode);
+    } catch {
+      // ignore storage errors
+    }
+    this.notifyRelay({ type: "SET_LATENCY_MODE", mode });
+  }
+
+  public reloadChannels() {
+    this.notifyRelay({ type: "RELOAD_CHANNELS" });
+  }
+
+  private notifyRelay(msg: Record<string, unknown>) {
     if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN) {
       this.relayWs.send(JSON.stringify(msg));
     }
   }
 
   public cleanup() {
+    this.intentionalClose = true;
     this.credentials = null;
     this.setState("unconfigured");
+    this.setRelayState("disconnected");
     if (this.retryTimeout) clearTimeout(this.retryTimeout);
+    if (this.relayRetryTimeout) clearTimeout(this.relayRetryTimeout);
     if (this.obsClient) {
-      try { this.obsClient.disconnect(); } catch (e) {
+      try {
+        void this.obsClient.disconnect();
+      } catch (e) {
         logger.debug({ err: e }, "Cleanup OBS disconnect failed");
       }
     }

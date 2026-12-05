@@ -88,5 +88,6 @@
   "enableAllProjectMcpServers": true,
   "enabledMcpjsonServers": [
     "shadcn"
-  ]
+  ],
+  "outputStyle": "Concise"
 }

@@ -1,11 +1,12 @@
 "use client";
 
-import { useSignIn, useAuth, useClerk } from "@clerk/nextjs";
+import { useSignIn, useAuth } from "@clerk/nextjs";
 import { logger } from "@/lib/logger";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Eye, EyeSlash, CircleNotch } from "@phosphor-icons/react";
+import { AlreadySignedInRedirect } from "../../AlreadySignedInRedirect";
 
 export default function SignInPage() {
   const { signIn, errors, fetchStatus } = useSignIn();
@@ -28,11 +29,10 @@ export default function SignInPage() {
 
   const isLoading = fetchStatus === "fetching" || !isLoaded;
 
-  // Already signed in — bounce to the dashboard instead of showing the form.
-  useEffect(() => {
-    if (isLoaded && isSignedIn) router.replace("/dashboard");
-  }, [isLoaded, isSignedIn, router]);
-  if (isLoaded && isSignedIn) return null;
+  // Already signed in — sync session cookie before navigating to dashboard.
+  if (isLoaded && isSignedIn) {
+    return <AlreadySignedInRedirect />;
+  }
 
   const handleSubmit = async (formData: FormData) => {
     const emailAddress = formData.get("email") as string;
@@ -77,7 +77,7 @@ export default function SignInPage() {
       });
     } else if (signIn.status === "needs_client_trust") {
       const emailCodeFactor = signIn.supportedSecondFactors?.find(
-        (factor: any) => factor.strategy === "email_code"
+        (factor: { strategy?: string }) => factor.strategy === "email_code"
       );
       if (emailCodeFactor) {
         await signIn.mfa.sendEmailCode();
@@ -134,8 +134,15 @@ export default function SignInPage() {
     setGoogleLoading(true);
     setOauthError("");
     try {
-      if ("authenticateWithRedirect" in signIn && typeof (signIn as any).authenticateWithRedirect === "function") {
-        await (signIn as any).authenticateWithRedirect({
+      const legacySignIn = signIn as unknown as {
+        authenticateWithRedirect?: (opts: {
+          strategy: string;
+          redirectUrl: string;
+          redirectUrlComplete: string;
+        }) => Promise<void>;
+      };
+      if (typeof legacySignIn.authenticateWithRedirect === "function") {
+        await legacySignIn.authenticateWithRedirect({
           strategy: "oauth_google",
           redirectUrl: "/sso-callback",
           redirectUrlComplete: "/dashboard",

@@ -47,8 +47,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         },
         { upsert: true }
       );
-    } catch (membershipErr: any) {
-      if (membershipErr?.code === 11000 && membershipErr?.keyPattern?.clerkUserId) {
+    } catch (membershipErr: unknown) {
+      const mongoErr = membershipErr as { code?: number; keyPattern?: { clerkUserId?: unknown } };
+      if (mongoErr?.code === 11000 && mongoErr?.keyPattern?.clerkUserId) {
         try {
           await BetaMembership.collection.dropIndex("clerkUserId_1");
           await BetaMembership.syncIndexes();

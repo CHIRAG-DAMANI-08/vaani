@@ -21,13 +21,13 @@ export default function BetaAcceptedClient() {
   return (
     <main className="min-h-screen flex flex-col items-center justify-center px-4 py-12">
       <header className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-        <a href="/" className="flex items-center gap-2">
+        <Link href="/" className="flex items-center gap-2">
           <svg className="w-8 h-8 text-white" viewBox="0 0 32 32" fill="none">
             <circle cx="16" cy="16" r="14" stroke="currentColor" strokeWidth="2" />
             <path d="M10 16c0-3.3 2.7-6 6-6s6 2.7 6 6-2.7 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
           </svg>
           <span className="font-serif text-xl font-medium text-white">Vaani</span>
-        </a>
+        </Link>
       </header>
 
       <motion.div
@@ -40,10 +40,10 @@ export default function BetaAcceptedClient() {
           <CheckCircle size={40} weight="fill" />
         </div>
         <h1 className="text-3xl font-normal mb-3 text-white" style={{ fontFamily: "var(--font-playfair)" }}>
-          You're on the List!
+          You&apos;re on the List!
         </h1>
         <p className="text-white/70 leading-relaxed mb-8">
-          Thanks <strong>{name}</strong>. We'll email <strong>{email}</strong> when your beta seat opens up.
+          Thanks <strong>{name}</strong>. We&apos;ll email <strong>{email}</strong> when your beta seat opens up.
         </p>
         <Link
           href="/"

@@ -1,17 +1,9 @@
 import { useRef, useState } from "react";
 import { motion, useScroll, useTransform } from "framer-motion";
 import { toast } from "sonner";
-import { joinWaitlist } from "@/app/actions/join-waitlist";
-import { logger } from "@/lib/logger";
 
 const HERO_VIDEO =
   "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260325_120549_0cd82c36-56b3-4dd9-b190-069cfc3a623f.mp4";
-
-const avatars = [
-  "/avatars/avatar-1.svg",
-  "/avatars/avatar-2.svg",
-  "/avatars/avatar-3.svg",
-];
 
 const lineReveal = {
   initial: { y: "110%" },
@@ -21,7 +13,7 @@ const lineReveal = {
 export const Hero = () => {
   const ref = useRef(null);
   const [email, setEmail] = useState("");
-  const [pending, setPending] = useState(false);
+  const [pending] = useState(false);
 
   const { scrollYProgress } = useScroll({
     target: ref,
@@ -132,7 +124,7 @@ export const Hero = () => {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="Enter your email"
-            className="flex-1 bg-transparent px-5 py-3 text-foreground placeholder:text-muted-foreground focus:outline-none text-sm"
+            className="flex-1 bg-transparent px-5 py-3 text-foreground placeholder:text-white focus:outline-none text-sm"
             data-testid="hero-email-input"
           />
           <motion.button
@@ -153,17 +145,8 @@ export const Hero = () => {
           transition={{ duration: 0.8, delay: 1.2 }}
           className="flex items-center gap-3 mt-6"
         >
-          <div className="flex -space-x-2">
-            {avatars.map((src, i) => (
-              <img
-                key={i}
-                src={src}
-                alt=""
-                className="w-8 h-8 rounded-full border-2 border-black object-cover"
-              />
-            ))}
-          </div>
-          <span className="text-xs text-white/50">2,400+ streamers on the waitlist</span>
+          
+          
         </motion.div>
       </motion.div>
     </section>

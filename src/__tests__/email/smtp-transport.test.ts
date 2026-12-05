@@ -13,6 +13,8 @@ import nodemailer from "nodemailer";
 // Stash original env so we can restore after each test
 const originalEnv = { ...process.env };
 
+type MockTransporter = ReturnType<typeof nodemailer.createTransport>;
+
 describe("Email Transport — getTransporter", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -64,7 +66,7 @@ describe("Email Transport — getTransporter", () => {
     process.env.SMTP_USER = "user@gmail.com";
     process.env.SMTP_PASS = "app-password";
 
-    const spy = vi.spyOn(nodemailer, "createTransport").mockReturnValue({} as any);
+    const spy = vi.spyOn(nodemailer, "createTransport").mockReturnValue({} as unknown as MockTransporter);
 
     const { getTransporter } = await import("@/lib/email");
     getTransporter();
@@ -83,7 +85,7 @@ describe("Email Transport — getTransporter", () => {
     process.env.SMTP_USER = "user@gmail.com";
     process.env.SMTP_PASS = "app-password";
 
-    const spy = vi.spyOn(nodemailer, "createTransport").mockReturnValue({} as any);
+    const spy = vi.spyOn(nodemailer, "createTransport").mockReturnValue({} as unknown as MockTransporter);
 
     const { getTransporter } = await import("@/lib/email");
     getTransporter();
@@ -102,7 +104,7 @@ describe("Email Transport — getTransporter", () => {
     process.env.SMTP_USER = "user@gmail.com";
     process.env.SMTP_PASS = "app-password";
 
-    const spy = vi.spyOn(nodemailer, "createTransport").mockReturnValue({} as any);
+    const spy = vi.spyOn(nodemailer, "createTransport").mockReturnValue({} as unknown as MockTransporter);
 
     const { getTransporter } = await import("@/lib/email");
     getTransporter();
@@ -157,7 +159,7 @@ describe("Email Transport — sendEmail", () => {
     const mockSendMail = vi.fn().mockResolvedValue({ messageId: "<abc123@gmail.com>" });
     vi.spyOn(nodemailer, "createTransport").mockReturnValue({
       sendMail: mockSendMail,
-    } as any);
+    } as unknown as MockTransporter);
 
     const { sendEmail } = await import("@/lib/email");
     const result = await sendEmail({
@@ -180,7 +182,7 @@ describe("Email Transport — sendEmail", () => {
     const mockSendMail = vi.fn().mockRejectedValue(smtpError);
     vi.spyOn(nodemailer, "createTransport").mockReturnValue({
       sendMail: mockSendMail,
-    } as any);
+    } as unknown as MockTransporter);
 
     const { sendEmail } = await import("@/lib/email");
     const result = await sendEmail({
@@ -199,7 +201,7 @@ describe("Email Transport — sendEmail", () => {
 
     vi.spyOn(nodemailer, "createTransport").mockReturnValue({
       sendMail: vi.fn().mockRejectedValue(new Error("auth failed")),
-    } as any);
+    } as unknown as MockTransporter);
 
     const { sendEmail } = await import("@/lib/email");
 
@@ -218,7 +220,7 @@ describe("Email Transport — sendEmail", () => {
     const mockSendMail = vi.fn().mockResolvedValue({ messageId: "with-reply" });
     vi.spyOn(nodemailer, "createTransport").mockReturnValue({
       sendMail: mockSendMail,
-    } as any);
+    } as unknown as MockTransporter);
 
     const { sendEmail } = await import("@/lib/email");
     await sendEmail({
@@ -243,7 +245,7 @@ describe("Email Transport — sendEmail", () => {
     const mockSendMail = vi.fn().mockResolvedValue({ messageId: "no-reply" });
     vi.spyOn(nodemailer, "createTransport").mockReturnValue({
       sendMail: mockSendMail,
-    } as any);
+    } as unknown as MockTransporter);
 
     const { sendEmail } = await import("@/lib/email");
     await sendEmail({
@@ -262,7 +264,7 @@ describe("Email Transport — sendEmail", () => {
     const mockSendMail = vi.fn().mockResolvedValue({ messageId: "empty-reply" });
     vi.spyOn(nodemailer, "createTransport").mockReturnValue({
       sendMail: mockSendMail,
-    } as any);
+    } as unknown as MockTransporter);
 
     const { sendEmail } = await import("@/lib/email");
     await sendEmail({
@@ -285,7 +287,7 @@ describe("Email Transport — sendEmail", () => {
     const mockSendMail = vi.fn().mockResolvedValue({ messageId: "custom-from" });
     vi.spyOn(nodemailer, "createTransport").mockReturnValue({
       sendMail: mockSendMail,
-    } as any);
+    } as unknown as MockTransporter);
 
     const { sendEmail } = await import("@/lib/email");
     await sendEmail({
@@ -306,7 +308,7 @@ describe("Email Transport — sendEmail", () => {
     const mockSendMail = vi.fn().mockResolvedValue({ messageId: "default-from" });
     vi.spyOn(nodemailer, "createTransport").mockReturnValue({
       sendMail: mockSendMail,
-    } as any);
+    } as unknown as MockTransporter);
 
     const { sendEmail } = await import("@/lib/email");
     await sendEmail({
@@ -328,7 +330,7 @@ describe("Email Transport — sendEmail", () => {
     const mockSendMail = vi.fn().mockResolvedValue({ messageId: "exact-params" });
     vi.spyOn(nodemailer, "createTransport").mockReturnValue({
       sendMail: mockSendMail,
-    } as any);
+    } as unknown as MockTransporter);
 
     const { sendEmail } = await import("@/lib/email");
     await sendEmail({

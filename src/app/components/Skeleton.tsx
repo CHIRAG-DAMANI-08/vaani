@@ -7,7 +7,7 @@
 
 function Shimmer() {
   return (
-    <div className="absolute inset-0 -translate-x-full animate-[skeleton-shimmer_2s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/[0.08] to-transparent" />
+    <div className="absolute inset-0 -translate-x-full animate-[skeleton-shimmer_3.2s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/[0.08] to-transparent" />
   );
 }
 

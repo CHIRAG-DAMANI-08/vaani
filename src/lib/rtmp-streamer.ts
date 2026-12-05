@@ -48,7 +48,7 @@ export type RTMPStreamerSnapshot = {
  * Standard WAV header is 44 bytes, but we scan for the 'data' chunk
  * to handle extended headers correctly.
  */
-function stripWavHeader(wavBuffer: Buffer): Buffer {
+export function stripWavHeader(wavBuffer: Buffer): Buffer {
   // Minimum WAV file has 44-byte header
   if (wavBuffer.length < 44) return wavBuffer;
 
@@ -86,6 +86,7 @@ export class RTMPStreamer extends EventEmitter {
   private ingestUrl: string = "";
   private _active = false;
   private _monoFallback = false;
+  private _fallbackRestarting = false;
   private totalBytesPushed = 0;
   private restartAttempts = 0;
   private maxRestartAttempts = 3;
@@ -108,6 +109,7 @@ export class RTMPStreamer extends EventEmitter {
   // Bound on queued audio so TTS bursts cannot grow memory without limit.
   // ~60s of 24kHz 16-bit mono = ~2.8 MB; 200 chunks is a safe ceiling.
   private maxAudioQueueChunks = 200;
+  private liveTransitionTimer: NodeJS.Timeout | null = null;
 
   /**
    * Start the FFmpeg relay for the given channels.
@@ -125,6 +127,9 @@ export class RTMPStreamer extends EventEmitter {
       return false;
     }
 
+    this._stopped = false;
+    this._monoFallback = false;
+    this._fallbackRestarting = false;
     this.channels = channels;
     this.ingestUrl = ingestUrl;
     this.totalBytesPushed = 0;
@@ -173,7 +178,7 @@ export class RTMPStreamer extends EventEmitter {
       //
       // We attempt the stereo filter_complex first. If FFmpeg fails with a channel
       // layout error, the restart handler will retry with the simple fallback.
-      const stereoFilter = "[0:a]channelsplit=channel_layout=stereo[desktop][mic];[desktop][1:a]sidechaincompress=threshold=0.04:ratio=4:attack=50:release=1000[ducked_desktop];[ducked_desktop][1:a]amix=inputs=2:duration=first:dropout_transition=2[final_audio]";
+      const stereoFilter = "[0:a]channelsplit=channel_layout=stereo[desktop][mic];[mic]anullsink;[1:a]asplit=2[tts1][tts2];[desktop][tts1]sidechaincompress=threshold=0.04:ratio=4:attack=50:release=1000[ducked_desktop];[ducked_desktop][tts2]amix=inputs=2:duration=first:dropout_transition=2[final_audio]";
       const monoFallback = "[1:a]aresample=44100[final_audio]";
 
       const useFilter = this._monoFallback ? monoFallback : stereoFilter;
@@ -193,6 +198,7 @@ export class RTMPStreamer extends EventEmitter {
         "-i", this.ingestUrl,
 
         // Input 1: TTS audio from pipeline via stdin
+        "-thread_queue_size", "128",
         "-f", "s16le",         // signed 16-bit little-endian
         "-ar", "24000",        // 24kHz sample rate (Sarvam TTS default)
         "-ac", "1",            // mono
@@ -223,8 +229,7 @@ export class RTMPStreamer extends EventEmitter {
       ];
 
       logger.info({ destinations: this.channels.length }, "FFmpeg spawning");
-      // @ts-ignore
-      const ffmpegExec = ffmpegPath || "ffmpeg";
+      const ffmpegExec = typeof ffmpegPath === "string" && ffmpegPath ? ffmpegPath : "ffmpeg";
       this.ffmpegProcess = spawn(ffmpegExec, ffmpegArgs, {
         stdio: ["pipe", "pipe", "pipe"],
       });
@@ -295,7 +300,7 @@ export class RTMPStreamer extends EventEmitter {
           this._monoFallback = true;
           this.restartAttempts = 0; // Reset so the fallback restart isn't counted
           // We must ensure it restarts regardless of exit code.
-          (this as any)._fallbackRestarting = true;
+          this._fallbackRestarting = true;
           // Kill current process — the close handler will restart with monoFallback=true
           this.ffmpegProcess?.kill("SIGTERM");
           return;
@@ -321,18 +326,22 @@ export class RTMPStreamer extends EventEmitter {
         this._active = false;
         this.ffmpegProcess = null;
         if (this.audioInterval) clearInterval(this.audioInterval);
+        if (this.liveTransitionTimer) {
+          clearTimeout(this.liveTransitionTimer);
+          this.liveTransitionTimer = null;
+        }
 
         if (this._stopped) {
           // Explicitly stopped — do not restart under any circumstance.
           this.updateAllChannelStatuses("stopped");
           this.emit("stopped");
+        } else if (this._fallbackRestarting) {
+          // Restart immediately because we killed it for fallback
+          this._fallbackRestarting = false;
+          this.spawnFFmpeg();
         } else if (code !== 0 && code !== null) {
           // Attempt restart on unexpected exit
           this.attemptRestart();
-        } else if ((this as any)._fallbackRestarting) {
-          // Restart immediately because we killed it for fallback
-          (this as any)._fallbackRestarting = false;
-          this.spawnFFmpeg();
         } else {
           this.updateAllChannelStatuses("stopped");
           this.emit("stopped");
@@ -348,7 +357,9 @@ export class RTMPStreamer extends EventEmitter {
 
       // Mark as "connecting" initially — will upgrade to "live" on first successful frame
       // Use a small delay to transition to "live" if no errors
-      setTimeout(() => {
+      if (this.liveTransitionTimer) clearTimeout(this.liveTransitionTimer);
+      this.liveTransitionTimer = setTimeout(() => {
+        this.liveTransitionTimer = null;
         if (this._active) {
           this.updateAllChannelStatuses("live");
         }
@@ -428,6 +439,10 @@ export class RTMPStreamer extends EventEmitter {
     this._active = false;
     this._stopped = true; // prevent close handler / attemptRestart from respawning
     if (this.audioInterval) clearInterval(this.audioInterval);
+    if (this.liveTransitionTimer) {
+      clearTimeout(this.liveTransitionTimer);
+      this.liveTransitionTimer = null;
+    }
     this.audioQueue = []; // free queued audio immediately
     this.pendingAudio = [];
 

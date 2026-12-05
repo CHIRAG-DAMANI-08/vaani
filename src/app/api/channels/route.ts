@@ -3,13 +3,15 @@ import { logger } from "@/lib/logger";
 import { auth } from "@clerk/nextjs/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { Channel, SUPPORTED_LANGUAGES } from "@/lib/models/channel";
+import { LANG_BY_ID } from "@/lib/language-registry";
 import { validateCSRF } from "@/lib/csrf";
-import { encryptKey, decryptKey } from "@/lib/encryption";
+import { encryptKey } from "@/lib/encryption";
+import { isValidPace, normalizeSpeaker } from "@/lib/tts-config";
+import { notifyChannelConfigChanged } from "@/lib/live-session-hooks";
 
 /**
  * GET /api/channels
  * Returns all channels for the authenticated user.
- * If the user has no channels yet, returns the default (unconfigured) list.
  */
 export async function GET() {
   const { userId } = await auth();
@@ -21,20 +23,23 @@ export async function GET() {
     await connectToDatabase();
     const userChannels = await Channel.find({ clerkId: userId }).lean();
 
-    // Merge saved channels with supported languages
     const channels = SUPPORTED_LANGUAGES.map((lang) => {
       const saved = userChannels.find(
         (ch: Record<string, unknown>) => ch.languageId === lang.id
       );
+      const reg = LANG_BY_ID[lang.id];
       return {
         id: lang.id,
         name: lang.name,
         script: lang.script,
         color: lang.color,
+        defaultSpeaker: reg?.defaultSpeaker ?? "shubh",
         enabled: saved?.enabled || false,
-        configured: !!(saved?.rtmpKey),
+        configured: !!saved?.rtmpKey,
         rtmpUrl: saved?.rtmpUrl || null,
-        hasRtmpKey: !!(saved?.rtmpKey),
+        hasRtmpKey: !!saved?.rtmpKey,
+        ttsSpeaker: typeof saved?.ttsSpeaker === "string" ? saved.ttsSpeaker : null,
+        ttsPace: typeof saved?.ttsPace === "number" ? saved.ttsPace : null,
         updatedAt: saved?.updatedAt || null,
       };
     });
@@ -52,7 +57,7 @@ export async function GET() {
 /**
  * POST /api/channels
  * Create or update a channel for the authenticated user.
- * Body: { languageId, rtmpKey?, rtmpUrl?, enabled? }
+ * Body: { languageId, rtmpKey?, rtmpUrl?, enabled?, ttsSpeaker?, ttsPace? }
  */
 export async function POST(request: Request) {
   const { userId } = await auth();
@@ -60,12 +65,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
 
-  // CSRF check
   if (!(await validateCSRF(request))) {
     return NextResponse.json({ error: "CSRF_FAILED" }, { status: 403 });
   }
 
-  let body: { languageId?: string; rtmpKey?: string; rtmpUrl?: string; enabled?: boolean };
+  let body: {
+    languageId?: string;
+    rtmpKey?: string | null;
+    rtmpUrl?: string | null;
+    enabled?: boolean;
+    ttsSpeaker?: string | null;
+    ttsPace?: number | null;
+  };
   try {
     body = await request.json();
   } catch {
@@ -75,15 +86,46 @@ export async function POST(request: Request) {
     );
   }
 
-  const { languageId, rtmpKey, rtmpUrl, enabled } = body;
+  const { languageId, rtmpKey, rtmpUrl, enabled, ttsSpeaker, ttsPace } = body;
 
-  // Validate languageId
   const lang = SUPPORTED_LANGUAGES.find((l) => l.id === languageId);
   if (!lang) {
     return NextResponse.json(
       { error: "INVALID_LANGUAGE", message: "Unsupported language." },
       { status: 400 }
     );
+  }
+
+  // Validate optional per-channel speaker (null/"" means inherit global default)
+  let resolvedSpeaker: string | null | undefined = undefined;
+  if (ttsSpeaker !== undefined) {
+    if (ttsSpeaker === null || ttsSpeaker === "") {
+      resolvedSpeaker = null;
+    } else {
+      const valid = normalizeSpeaker(ttsSpeaker);
+      if (!valid) {
+        return NextResponse.json(
+          { error: "INVALID_SPEAKER", message: "Unsupported bulbul:v3 speaker." },
+          { status: 400 }
+        );
+      }
+      resolvedSpeaker = valid;
+    }
+  }
+
+  // Validate optional per-channel pace (null means inherit global default; otherwise 0.5-2.0)
+  let resolvedPace: number | null | undefined = undefined;
+  if (ttsPace !== undefined) {
+    if (ttsPace === null) {
+      resolvedPace = null;
+    } else if (!isValidPace(ttsPace)) {
+      return NextResponse.json(
+        { error: "INVALID_PACE", message: "ttsPace must be a number between 0.5 and 2.0." },
+        { status: 400 }
+      );
+    } else {
+      resolvedPace = Math.round(ttsPace * 10) / 10;
+    }
   }
 
   try {
@@ -96,9 +138,10 @@ export async function POST(request: Request) {
       script: lang.script,
     };
 
-    if (rtmpKey !== undefined) updateData.rtmpKey = rtmpKey ? encryptKey(rtmpKey) : null;
+    if (rtmpKey !== undefined) {
+      updateData.rtmpKey = rtmpKey ? encryptKey(rtmpKey) : null;
+    }
     if (rtmpUrl !== undefined) {
-      // Validate RTMP URL protocol
       if (rtmpUrl) {
         try {
           const parsed = new URL(rtmpUrl);
@@ -118,6 +161,8 @@ export async function POST(request: Request) {
       updateData.rtmpUrl = rtmpUrl || null;
     }
     if (enabled !== undefined) updateData.enabled = enabled;
+    if (resolvedSpeaker !== undefined) updateData.ttsSpeaker = resolvedSpeaker;
+    if (resolvedPace !== undefined) updateData.ttsPace = resolvedPace;
 
     const channel = await Channel.findOneAndUpdate(
       { clerkId: userId, languageId: lang.id },
@@ -126,6 +171,9 @@ export async function POST(request: Request) {
     );
 
     logger.info({ userId, languageId: lang.id }, "Channel upserted");
+
+    // Immediately bust cache & hot-reload per-language streamers mid-stream
+    await notifyChannelConfigChanged(userId);
 
     return NextResponse.json(
       {
@@ -137,6 +185,9 @@ export async function POST(request: Request) {
           enabled: channel.enabled,
           configured: !!channel.rtmpKey,
           hasRtmpKey: !!channel.rtmpKey,
+          rtmpUrl: channel.rtmpUrl || null,
+          ttsSpeaker: channel.ttsSpeaker ?? null,
+          ttsPace: channel.ttsPace ?? null,
         },
       },
       { status: 200 }
@@ -161,7 +212,6 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
 
-  // CSRF check
   if (!(await validateCSRF(request))) {
     return NextResponse.json({ error: "CSRF_FAILED" }, { status: 403 });
   }
@@ -191,6 +241,8 @@ export async function DELETE(request: Request) {
     });
 
     logger.info({ userId, languageId: body.languageId }, "Channel deleted");
+
+    await notifyChannelConfigChanged(userId);
 
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (error) {

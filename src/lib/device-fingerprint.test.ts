@@ -11,6 +11,8 @@ vi.mock("@/lib/models/beta-application", () => ({
 
 import { BetaApplication } from "@/lib/models/beta-application";
 
+const countDocsMock = vi.mocked(BetaApplication.countDocuments);
+
 describe("device-fingerprint", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -29,19 +31,19 @@ describe("device-fingerprint", () => {
   });
 
   it("checkDeviceCardinality returns count and flag", async () => {
-    (BetaApplication.countDocuments as any).mockResolvedValue(2);
+    countDocsMock.mockResolvedValue(2 as unknown as Awaited<ReturnType<typeof BetaApplication.countDocuments>>);
     const r = await checkDeviceCardinality("hash-abc");
     expect(r).toEqual({ flagged: false, count: 2 });
   });
 
   it("checkDeviceCardinality flags at >= 3", async () => {
-    (BetaApplication.countDocuments as any).mockResolvedValue(3);
+    countDocsMock.mockResolvedValue(3 as unknown as Awaited<ReturnType<typeof BetaApplication.countDocuments>>);
     const r = await checkDeviceCardinality("hash-abc");
     expect(r).toEqual({ flagged: true, count: 3 });
   });
 
   it("checkIpCardinality mirrors device logic", async () => {
-    (BetaApplication.countDocuments as any).mockResolvedValue(5);
+    countDocsMock.mockResolvedValue(5 as unknown as Awaited<ReturnType<typeof BetaApplication.countDocuments>>);
     const r = await checkIpCardinality("1.2.3.4");
     expect(r).toEqual({ flagged: true, count: 5 });
   });

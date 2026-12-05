@@ -4,14 +4,12 @@
  * Tracks per-user session state including:
  *  - Pipeline stage statuses
  *  - Transcript lines
- *  - Session stats (duration, chunks, cost, languages)
+ *  - Session stats (duration, chunks, cost, languages, latency mode, dropped chunks)
  *  - Active channel list
- *
- * This runs in the Node.js server process (server.ts) and is
- * read by WebSocket handlers to push updates to the frontend.
  */
 
 import type { PipelineStageStatus } from "./sarvam-pipeline";
+import { DEFAULT_LATENCY_MODE, type LatencyMode } from "./latency-mode";
 
 export type StageState = {
   status: PipelineStageStatus;
@@ -34,6 +32,8 @@ export type SessionData = {
   fullTranscript: string[];
   /** Stats */
   chunksProcessed: number;
+  droppedChunks: number;
+  latencyMode: LatencyMode;
   activeLanguages: string[];
   /** Estimated cost in INR — rough approximation */
   estimatedCostINR: number;
@@ -66,6 +66,8 @@ function createDefaultSession(userId: string): SessionData {
     transcriptLines: [],
     fullTranscript: [],
     chunksProcessed: 0,
+    droppedChunks: 0,
+    latencyMode: DEFAULT_LATENCY_MODE,
     activeLanguages: [],
     estimatedCostINR: 0,
     chunksPerSecond: 0,
@@ -86,11 +88,16 @@ class StreamSessionManager {
     return this.sessions.get(userId)!;
   }
 
-  startSession(userId: string, languages: string[]): SessionData {
+  startSession(
+    userId: string,
+    languages: string[],
+    latencyMode: LatencyMode = DEFAULT_LATENCY_MODE
+  ): SessionData {
     const session = createDefaultSession(userId);
     session.active = true;
     session.startedAt = Date.now();
     session.activeLanguages = languages;
+    session.latencyMode = latencyMode;
     this.sessions.set(userId, session);
     this.chunkTimestamps.set(userId, []);
     this.latencyHistory.set(userId, []);
@@ -112,6 +119,21 @@ class StreamSessionManager {
     this.chunkTimestamps.delete(userId);
     this.latencyHistory.delete(userId);
     return session;
+  }
+
+  updateActiveLanguages(userId: string, languages: string[]) {
+    const session = this.getSession(userId);
+    session.activeLanguages = languages;
+  }
+
+  setLatencyMode(userId: string, mode: LatencyMode) {
+    const session = this.getSession(userId);
+    session.latencyMode = mode;
+  }
+
+  recordDroppedChunk(userId: string, count = 1) {
+    const session = this.getSession(userId);
+    session.droppedChunks += count;
   }
 
   updateStage(
@@ -151,7 +173,6 @@ class StreamSessionManager {
     const now = Date.now();
     const timestamps = this.chunkTimestamps.get(userId) || [];
     timestamps.push(now);
-    // Remove timestamps older than 10s
     const cutoff = now - 10_000;
     const recent = timestamps.filter((t) => t > cutoff);
     this.chunkTimestamps.set(userId, recent);
@@ -168,7 +189,6 @@ class StreamSessionManager {
     const session = this.getSession(userId);
     const history = this.latencyHistory.get(userId) || [];
     history.push(totalMs);
-    // Keep last 10 measurements for rolling average
     if (history.length > 10) history.shift();
     this.latencyHistory.set(userId, history);
     session.avgLatencyMs = Math.round(
@@ -178,6 +198,46 @@ class StreamSessionManager {
 
   isActive(userId: string): boolean {
     return this.getSession(userId).active;
+  }
+
+  /** Aggregate live telemetry across all currently active streaming sessions */
+  getActiveSessionsSummary(): {
+    liveSessionCount: number;
+    liveLanguageChannels: number;
+    liveChunksProcessed: number;
+    liveSpendINR: number;
+    avgLatencyMs: number | null;
+    activeUserIds: string[];
+  } {
+    let liveSessionCount = 0;
+    let liveLanguageChannels = 0;
+    let liveChunksProcessed = 0;
+    let liveSpendINR = 0;
+    let latencySum = 0;
+    let latencyCount = 0;
+    const activeUserIds: string[] = [];
+
+    for (const session of this.sessions.values()) {
+      if (!session.active) continue;
+      liveSessionCount += 1;
+      activeUserIds.push(session.userId);
+      liveLanguageChannels += session.activeLanguages.length;
+      liveChunksProcessed += session.chunksProcessed;
+      liveSpendINR += session.estimatedCostINR;
+      if (session.avgLatencyMs > 0) {
+        latencySum += session.avgLatencyMs;
+        latencyCount += 1;
+      }
+    }
+
+    return {
+      liveSessionCount,
+      liveLanguageChannels,
+      liveChunksProcessed,
+      liveSpendINR: Math.round(liveSpendINR * 100) / 100,
+      avgLatencyMs: latencyCount > 0 ? Math.round(latencySum / latencyCount) : null,
+      activeUserIds,
+    };
   }
 
   /** Build a serializable snapshot for sending over WebSocket */
@@ -193,6 +253,8 @@ class StreamSessionManager {
         durationMs,
         durationFormatted: formatDuration(durationMs),
         chunksProcessed: session.chunksProcessed,
+        droppedChunks: session.droppedChunks,
+        latencyMode: session.latencyMode,
         estimatedCostINR: Math.round(session.estimatedCostINR * 100) / 100,
         activeLanguages: session.activeLanguages.length,
         chunksPerSecond: Math.round(session.chunksPerSecond * 10) / 10,
@@ -211,6 +273,8 @@ export type SessionSnapshot = {
     durationMs: number;
     durationFormatted: string;
     chunksProcessed: number;
+    droppedChunks: number;
+    latencyMode: LatencyMode;
     estimatedCostINR: number;
     activeLanguages: number;
     chunksPerSecond: number;
@@ -232,7 +296,9 @@ function formatDuration(ms: number): string {
 }
 
 // Singleton — survives hot reloads via global
-const globalAny: any = global;
+const globalForSession = globalThis as typeof globalThis & {
+  __vaaniSessionManager?: StreamSessionManager;
+};
 export const sessionManager: StreamSessionManager =
-  globalAny.__vaaniSessionManager || new StreamSessionManager();
-globalAny.__vaaniSessionManager = sessionManager;
+  globalForSession.__vaaniSessionManager || new StreamSessionManager();
+globalForSession.__vaaniSessionManager = sessionManager;

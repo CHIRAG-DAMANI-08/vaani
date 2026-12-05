@@ -26,7 +26,7 @@ export async function GET() {
     await connectToDatabase();
 
     // 1. Check existing BetaMembership
-    let membership = await BetaMembership.findOne({ clerkUserId: userId, status: "approved" }).lean();
+    const membership = await BetaMembership.findOne({ clerkUserId: userId, status: "approved" }).lean();
     if (membership) {
       return NextResponse.json({ authenticated: true, approved: true }, { status: 200 });
     }

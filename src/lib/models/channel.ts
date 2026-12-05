@@ -42,6 +42,16 @@ const channelSchema = new Schema(
       type: Boolean,
       default: false,
     },
+    ttsSpeaker: {
+      type: String,
+      default: null,
+    },
+    ttsPace: {
+      type: Number,
+      min: 0.5,
+      max: 2.0,
+      default: null,
+    },
   },
   {
     timestamps: true,

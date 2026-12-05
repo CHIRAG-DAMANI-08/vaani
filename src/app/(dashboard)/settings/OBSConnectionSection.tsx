@@ -71,8 +71,8 @@ export function OBSConnectionSection({
         new Promise((_, reject) => setTimeout(() => reject(new Error("TIMEOUT")), 8000))
       ]);
       await obsClient.disconnect();
-    } catch (err: any) {
-      if (err?.code === 4009) {
+    } catch (err: unknown) {
+      if (typeof err === "object" && err !== null && "code" in err && err.code === 4009) {
         setErrorCode("OBS rejected the password. Check your WebSocket Server settings in OBS.");
       } else {
         setErrorCode("Couldn't reach OBS. Check OBS is open and WebSocket Server is enabled.");
@@ -196,7 +196,7 @@ export function OBSConnectionSection({
                   onChange={e => setObsHost(e.target.value)} 
                   type="text" 
                   placeholder="localhost" 
-                  className="w-full rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-2.5 text-xs font-mono text-white outline-none focus:border-white/30 transition-all placeholder:text-neutral-600" 
+                  className="w-full rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-2.5 text-xs font-mono text-white outline-none focus:border-white/30 transition-colors placeholder:text-neutral-600" 
                 />
               </div>
               <div className="w-[110px] space-y-1.5">
@@ -206,7 +206,7 @@ export function OBSConnectionSection({
                   onChange={e => setObsPort(e.target.value)} 
                   type="number" 
                   placeholder="4455" 
-                  className="w-full rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-2.5 text-xs font-mono text-white outline-none focus:border-white/30 transition-all placeholder:text-neutral-600" 
+                  className="w-full rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-2.5 text-xs font-mono text-white outline-none focus:border-white/30 transition-colors placeholder:text-neutral-600" 
                 />
               </div>
             </div>
@@ -220,7 +220,7 @@ export function OBSConnectionSection({
                 onChange={e => setObsPassword(e.target.value)} 
                 type="password" 
                 placeholder="OBS WebSocket password" 
-                className="w-full rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-2.5 text-xs font-mono text-white outline-none focus:border-white/30 transition-all placeholder:text-neutral-600" 
+                className="w-full rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-2.5 text-xs font-mono text-white outline-none focus:border-white/30 transition-colors placeholder:text-neutral-600" 
               />
             </div>
 
@@ -233,9 +233,10 @@ export function OBSConnectionSection({
 
             <div className="flex items-center gap-2 pt-2">
                 <button 
+                  type="button"
                   disabled={!canSubmit} 
                   onClick={handleSave} 
-                  className="px-4 py-2 rounded-full text-xs font-semibold bg-white text-black hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center gap-2"
+                  className="px-4 py-2 rounded-full text-xs font-semibold bg-white text-black hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center gap-2"
                 >
                     {actionState === "loading" && <CircleNotch className="w-3.5 h-3.5 animate-spin" />}
                     {actionState === "success" && <Check className="w-3.5 h-3.5" />}

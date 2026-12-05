@@ -13,6 +13,10 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     ".worktrees/**",
+    ".claude/**",
+    ".scripts/**",
+    "public/draco/**",
+    "graphify-out/**",
   ]),
 ]);
 

@@ -1,60 +1,155 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import {
-  Broadcast,
-  Users,
-  Clock,
-  CurrencyInr,
-  ArrowUpRight,
-  UserCheck,
-  UserMinus,
-  Hourglass,
   ArrowsClockwise,
-  Pulse,
-  Waveform,
+  DownloadSimple,
+  MagnifyingGlass,
+  CaretDown,
+  CaretUp,
+  ArrowSquareOut,
+  CircleNotch,
 } from "@phosphor-icons/react";
+import { format } from "date-fns";
 import { toast } from "sonner";
+import type { AdminLiveMetrics } from "@/lib/admin-metrics";
 import { BetaApplicantsModal, BetaApplicationItem } from "./BetaApplicantsModal";
 
 interface AdminDashboardOverviewProps {
   initialApplications?: BetaApplicationItem[];
+  initialMetrics: AdminLiveMetrics;
+}
+
+const LANGUAGE_LABELS: Record<string, string> = {
+  hi: "Hindi",
+  ta: "Tamil",
+  te: "Telugu",
+  kn: "Kannada",
+  mr: "Marathi",
+  bn: "Bengali",
+  gu: "Gujarati",
+  ml: "Malayalam",
+};
+
+const inrFormatter = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+function formatCompactCount(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
+  if (value >= 10_000) return `${(value / 1_000).toFixed(1)}K`;
+  return value.toLocaleString("en-IN");
+}
+
+function formatInterests(interests?: string[]): string {
+  if (!interests || interests.length === 0) return "Not specified";
+  return interests.map((code) => LANGUAGE_LABELS[code] || code).join(", ");
+}
+
+function getSafeChannelUrl(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("@")) return `https://youtube.com/${trimmed}`;
+  if (trimmed.includes("youtube.com") || trimmed.includes("youtu.be")) {
+    return `https://${trimmed}`;
+  }
+  return `https://youtube.com/@${trimmed}`;
 }
 
 export function AdminDashboardOverview({
   initialApplications = [],
+  initialMetrics,
 }: AdminDashboardOverviewProps) {
   const [applications, setApplications] = useState<BetaApplicationItem[]>(initialApplications);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [metrics, setMetrics] = useState<AdminLiveMetrics>(initialMetrics);
+  const [filter, setFilter] = useState<"pending" | "approved" | "rejected" | "all">("pending");
+  const [search, setSearch] = useState("");
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isLoadingInitial, setIsLoadingInitial] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
 
-  const fetchApplications = async () => {
+  const fetchAll = useCallback(async (silent = false) => {
+    if (!silent) setIsRefreshing(true);
+    setLoadError(null);
+
     try {
-      setIsRefreshing(true);
-      const res = await fetch("/api/admin/beta-applications?limit=100");
-      if (res.ok) {
-        const data = await res.json();
-        if (data.applications) {
-          setApplications(data.applications);
+      const [appsRes, metricsRes] = await Promise.all([
+        fetch("/api/admin/beta-applications?limit=100"),
+        fetch("/api/admin/metrics"),
+      ]);
+
+      if (!appsRes.ok) throw new Error("Failed to load beta applications");
+      const appsData = await appsRes.json();
+      if (Array.isArray(appsData.applications)) {
+        setApplications(appsData.applications);
+      }
+
+      if (metricsRes.ok) {
+        const metricsData = await metricsRes.json();
+        if (metricsData.metrics) {
+          setMetrics(metricsData.metrics);
         }
       }
-    } catch {
-      toast.error("Failed to refresh applications");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to refresh admin data";
+      if (!silent) {
+        setLoadError(msg);
+        toast.error(msg);
+      }
     } finally {
-      setIsRefreshing(false);
+      if (!silent) setIsRefreshing(false);
+      setIsLoadingInitial(false);
     }
-  };
-
-  useEffect(() => {
-    fetchApplications();
   }, []);
 
-  const appliedCount = applications.length;
-  const approvedCount = applications.filter((a) => a.status === "approved").length;
-  const rejectedCount = applications.filter((a) => a.status === "rejected").length;
-  const awaitingCount = applications.filter((a) => a.status === "pending" || a.status === "review").length;
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        fetchAll(true);
+      }
+    }, 15_000);
+    return () => clearInterval(interval);
+  }, [fetchAll]);
+
+  const counts = useMemo(() => {
+    const pending = applications.filter(
+      (a) => a.status === "pending" || a.status === "review"
+    ).length;
+    const approved = applications.filter((a) => a.status === "approved").length;
+    const rejected = applications.filter((a) => a.status === "rejected").length;
+    return {
+      pending,
+      approved,
+      rejected,
+      all: applications.length,
+    };
+  }, [applications]);
+
+  const filteredApplications = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return applications.filter((app) => {
+      if (filter === "pending" && app.status !== "pending" && app.status !== "review") {
+        return false;
+      }
+      if (filter === "approved" && app.status !== "approved") return false;
+      if (filter === "rejected" && app.status !== "rejected") return false;
+      if (!q) return true;
+      return (
+        app.email.toLowerCase().includes(q) ||
+        (app.name && app.name.toLowerCase().includes(q)) ||
+        (app.youtubeChannel && app.youtubeChannel.toLowerCase().includes(q)) ||
+        (app.channelTitle && app.channelTitle.toLowerCase().includes(q))
+      );
+    });
+  }, [applications, filter, search]);
 
   const handleApprove = async (id: string) => {
     try {
@@ -62,18 +157,17 @@ export function AdminDashboardOverview({
       const res = await fetch(`/api/admin/beta-applications/${id}/approve`, {
         method: "POST",
       });
-
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || "Failed to approve");
       }
-
       setApplications((prev) =>
         prev.map((app) => (app._id === id ? { ...app, status: "approved" as const } : app))
       );
-      toast.success("Application approved & invitation email sent");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to approve application");
+      toast.success("Application approved and invitation email queued");
+      fetchAll(true);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to approve application");
     } finally {
       setProcessingId(null);
     }
@@ -85,286 +179,431 @@ export function AdminDashboardOverview({
       const res = await fetch(`/api/admin/beta-applications/${id}/reject`, {
         method: "POST",
       });
-
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Failed to update");
+        throw new Error(err.error || "Failed to update application");
       }
-
       setApplications((prev) =>
         prev.map((app) => (app._id === id ? { ...app, status: "rejected" as const } : app))
       );
-      toast.success("Application updated & status email sent");
-    } catch (err: any) {
-      toast.error(err.message || "Failed to update application");
+      toast.success("Application updated");
+      fetchAll(true);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to update application");
     } finally {
       setProcessingId(null);
     }
   };
 
+  const handleExport = async () => {
+    try {
+      const res = await fetch("/api/admin/beta-applications/export?status=all");
+      if (!res.ok) throw new Error("Export failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `vaani-beta-applications-${new Date().toISOString().split("T")[0]}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("CSV export downloaded");
+    } catch {
+      toast.error("Failed to export applications");
+    }
+  };
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const checkedTime = useMemo(() => {
+    try {
+      return format(new Date(metrics.checkedAt), "HH:mm:ss");
+    } catch {
+      return "just now";
+    }
+  }, [metrics.checkedAt]);
+
+  const pendingTotal = Math.max(metrics.applications.pending, counts.pending);
+
   return (
-    <div className="w-full max-w-7xl mx-auto space-y-8 p-4 sm:p-8">
-      {/* Header (Matches Image 1) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="w-full max-w-6xl mx-auto space-y-6 p-4 sm:p-6">
+      {/* Header */}
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-2 border-b border-white/10">
         <div>
-          <div className="text-[11px] font-mono tracking-widest uppercase text-neutral-400 font-semibold mb-1">
-            Vaani · Internal
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-sans font-bold text-white tracking-tight flex items-center gap-2">
-            Admin <span className="text-[#2DD4BF]">console</span>
+          <h1 className="text-2xl sm:text-3xl font-sans font-semibold text-white tracking-tight">
+            Admin console
           </h1>
           <p className="text-sm text-neutral-400 mt-1">
-            Platform health and beta access control.
+            Live platform telemetry and beta access queue.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={fetchApplications}
-            disabled={isRefreshing}
-            className="p-2.5 rounded-full liquid-glass border border-white/10 text-neutral-300 hover:text-white transition-all cursor-pointer hover:scale-105 active:scale-95"
-            title="Refresh statistics"
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span
+            className={`inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-medium border ${
+              metrics.databaseConnected
+                ? "border-white/10 bg-white/[0.03] text-neutral-200"
+                : "border-red-500/40 bg-red-500/10 text-red-300"
+            }`}
           >
-            <ArrowsClockwise size={16} className={isRefreshing ? "animate-spin text-[#2DD4BF]" : ""} />
+            {metrics.databaseConnected ? "Database connected" : "Database offline"}
+          </span>
+
+          <span className="text-xs text-neutral-500 tabular-nums px-1">
+            Synced {checkedTime}
+          </span>
+
+          <button
+            type="button"
+            onClick={handleExport}
+            className="h-9 px-3.5 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] active:scale-[0.98] text-xs font-medium text-neutral-200 hover:text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <DownloadSimple size={14} />
+            <span>Export CSV</span>
           </button>
 
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full liquid-glass border border-white/15 bg-white/[0.03] shadow-lg">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]" />
-            <span className="text-xs font-semibold uppercase tracking-wider text-emerald-400 font-sans">
-              Pipeline Healthy
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={() => fetchAll(false)}
+            disabled={isRefreshing}
+            className="h-9 px-3.5 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] active:scale-[0.98] text-xs font-medium text-neutral-200 hover:text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <ArrowsClockwise size={14} className={isRefreshing ? "motion-safe:animate-spin text-brand-teal" : ""} />
+            <span>{isRefreshing ? "Syncing" : "Refresh"}</span>
+          </button>
         </div>
-      </div>
+      </header>
 
-      {/* Row 1: 4 Key Metric Cards (Matches Image 1) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {/* Card 1: LIVE SESSIONS */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2 }}
-          className="liquid-glass border border-white/10 rounded-3xl p-6 relative overflow-hidden group hover:border-white/20 transition-all shadow-xl"
-        >
-          <div className="flex items-center justify-between mb-4">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
-              <Broadcast size={20} />
-            </div>
-            <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              Live
-            </span>
-          </div>
-          <p className="text-xs font-sans font-semibold uppercase tracking-wider text-neutral-400">
-            Live Sessions
+      {/* Live Telemetry Strip (No hardcoded numbers, no icon tiles, tabular numerals) */}
+      <section
+        aria-label="Live platform telemetry"
+        className="rounded-2xl border border-white/10 bg-white/[0.02] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-white/10"
+      >
+        <div className="p-4 sm:p-5">
+          <p className="text-xs font-medium text-neutral-400">Live sessions</p>
+          <p className="text-2xl font-semibold text-white tabular-nums mt-1.5">
+            {metrics.liveSessions}
           </p>
-          <p className="text-3xl sm:text-4xl font-sans font-bold text-white tracking-tight mt-1">
-            12
+          <p className="text-xs text-neutral-500 mt-1">
+            {metrics.liveSessions > 0
+              ? `${metrics.liveLanguageChannels} active channels`
+              : "No active broadcasts"}
           </p>
-          <p className="text-xs text-neutral-400 mt-2 font-sans">
-            Across 4 language channels
-          </p>
-        </motion.div>
+        </div>
 
-        {/* Card 2: ACTIVE STREAMERS */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: 0.05 }}
-          className="liquid-glass border border-white/10 rounded-3xl p-6 relative overflow-hidden group hover:border-white/20 transition-all shadow-xl"
-        >
-          <div className="flex items-center justify-between mb-4">
-            <div className="w-10 h-10 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
-              <Users size={20} />
-            </div>
-            <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">
-              7d Active
-            </span>
-          </div>
-          <p className="text-xs font-sans font-semibold uppercase tracking-wider text-neutral-400">
-            Active Streamers
+        <div className="p-4 sm:p-5">
+          <p className="text-xs font-medium text-neutral-400">Active streamers (7d)</p>
+          <p className="text-2xl font-semibold text-white tabular-nums mt-1.5">
+            {metrics.activeStreamers7d}
           </p>
-          <p className="text-3xl sm:text-4xl font-sans font-bold text-white tracking-tight mt-1">
-            148
+          <p className="text-xs text-neutral-500 mt-1">
+            {metrics.enabledChannelsCount} enabled channels
           </p>
-          <p className="text-xs text-neutral-400 mt-2 font-sans">
-            Streamed in last 7 days
-          </p>
-        </motion.div>
+        </div>
 
-        {/* Card 3: AVG LATENCY */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: 0.1 }}
-          className="liquid-glass border border-white/10 rounded-3xl p-6 relative overflow-hidden group hover:border-white/20 transition-all shadow-xl"
-        >
-          <div className="flex items-center justify-between mb-4">
-            <div className="w-10 h-10 rounded-2xl bg-[#2DD4BF]/10 border border-[#2DD4BF]/20 text-[#2DD4BF] flex items-center justify-center">
-              <Clock size={20} />
-            </div>
-            <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-[#2DD4BF]/10 text-[#2DD4BF] border border-[#2DD4BF]/20">
-              STT → TTS
-            </span>
-          </div>
-          <p className="text-xs font-sans font-semibold uppercase tracking-wider text-neutral-400">
-            Avg Latency
+        <div className="p-4 sm:p-5">
+          <p className="text-xs font-medium text-neutral-400">Avg pipeline latency</p>
+          <p className="text-2xl font-semibold text-white tabular-nums mt-1.5">
+            {metrics.avgLatencyMs !== null
+              ? `${(metrics.avgLatencyMs / 1000).toFixed(1)}s`
+              : "—"}
           </p>
-          <p className="text-3xl sm:text-4xl font-sans font-bold text-white tracking-tight mt-1">
-            2.4s
+          <p className="text-xs text-neutral-500 mt-1">
+            {metrics.avgLatencyMs !== null ? "Live STT to TTS" : "No active stream"}
           </p>
-          <p className="text-xs text-neutral-400 mt-2 font-sans">
-            STT → TTS round trip
-          </p>
-        </motion.div>
+        </div>
 
-        {/* Card 4: SARVAM SPEND */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: 0.15 }}
-          className="liquid-glass border border-white/10 rounded-3xl p-6 relative overflow-hidden group hover:border-white/20 transition-all shadow-xl"
-        >
-          <div className="flex items-center justify-between mb-4">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center">
-              <CurrencyInr size={20} />
-            </div>
-            <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">
-              MTD
-            </span>
-          </div>
-          <p className="text-xs font-sans font-semibold uppercase tracking-wider text-neutral-400">
-            Sarvam Spend
+        <div className="p-4 sm:p-5">
+          <p className="text-xs font-medium text-neutral-400">Sarvam spend (MTD)</p>
+          <p className="text-2xl font-semibold text-white tabular-nums mt-1.5">
+            {inrFormatter.format(metrics.sarvamSpendMtdINR)}
           </p>
-          <p className="text-3xl sm:text-4xl font-sans font-bold text-white tracking-tight mt-1">
-            ₹18,420
-          </p>
-          <p className="text-xs text-neutral-400 mt-2 font-sans">
-            Month to date
-          </p>
-        </motion.div>
-      </div>
+          <p className="text-xs text-neutral-500 mt-1">Month to date</p>
+        </div>
 
-      {/* Row 2: Beta Access & Chunks Processed (Matches Image 1) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Card: USER BETA APPROVAL (Span 2 Cols) */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25 }}
-          className="lg:col-span-2 liquid-glass border border-white/10 rounded-3xl p-6 sm:p-8 flex flex-col justify-between shadow-2xl relative group"
-        >
+        <div className="p-4 sm:p-5 col-span-2 sm:col-span-1">
+          <p className="text-xs font-medium text-neutral-400">Chunks processed</p>
+          <p className="text-2xl font-semibold text-white tabular-nums mt-1.5">
+            {formatCompactCount(metrics.chunksProcessedTotal)}
+          </p>
+          <p className="text-xs text-neutral-500 mt-1">All recorded sessions</p>
+        </div>
+      </section>
+
+      {/* Beta Applications Queue */}
+      <section aria-label="Beta applications" className="rounded-2xl border border-white/10 bg-white/[0.02] overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-[11px] font-sans font-semibold uppercase tracking-wider text-neutral-400">
-                  Beta Access
-                </p>
-                <h2 className="text-2xl sm:text-3xl font-sans font-bold text-white tracking-tight mt-1">
-                  User beta approval
-                </h2>
-                <p className="text-sm text-neutral-400 mt-1">
-                  {awaitingCount} {awaitingCount === 1 ? "streamer" : "streamers"} waiting on a decision
-                </p>
-              </div>
+            <h2 className="text-lg font-semibold text-white tracking-tight">
+              Beta applications
+            </h2>
+            <p className="text-xs text-neutral-400 mt-0.5 tabular-nums">
+              {pendingTotal === 0
+                ? "No applicants awaiting review."
+                : `${pendingTotal} ${pendingTotal === 1 ? "applicant" : "applicants"} awaiting review.`}
+            </p>
+          </div>
 
-              {/* Review ↗ Button */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            {/* Search */}
+            <div className="relative">
+              <MagnifyingGlass
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 pointer-events-none"
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name, email, channel"
+                aria-label="Search beta applications"
+                className="h-9 w-full sm:w-56 pl-8 pr-3 rounded-lg border border-white/10 bg-black/40 text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-white/30 transition-colors"
+              />
+            </div>
+
+            {/* Filter Tabs */}
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Application status filter">
+              {(
+                [
+                  { id: "pending", label: "Awaiting", count: counts.pending },
+                  { id: "approved", label: "Approved", count: counts.approved },
+                  { id: "rejected", label: "Rejected", count: counts.rejected },
+                  { id: "all", label: "All", count: counts.all },
+                ] as const
+              ).map((tab) => {
+                const active = filter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setFilter(tab.id)}
+                    className={`h-9 px-3 rounded-lg text-xs font-medium tabular-nums active:scale-[0.98] transition-colors cursor-pointer ${
+                      active
+                        ? "bg-white text-black"
+                        : "border border-white/10 bg-white/[0.03] text-neutral-300 hover:bg-white/[0.08] hover:text-white"
+                    }`}
+                  >
+                    {tab.label} ({tab.count})
+                  </button>
+                );
+              })}
+
               <button
+                type="button"
                 onClick={() => setIsModalOpen(true)}
-                className="px-4 py-2 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-all text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:scale-105 active:scale-95 shadow-md shrink-0"
+                className="h-9 px-3 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] active:scale-[0.98] text-xs font-medium text-neutral-300 hover:text-white transition-colors cursor-pointer"
               >
-                Review
-                <ArrowUpRight size={14} />
+                Full view
               </button>
             </div>
-
-            {/* 4 Inner Stat Blocks (Matches Image 1) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-8">
-              {/* APPLIED */}
-              <div
-                onClick={() => setIsModalOpen(true)}
-                className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 hover:border-blue-500/30 transition-all cursor-pointer group/stat"
-              >
-                <div className="flex items-center gap-1.5 text-blue-400 text-xs font-semibold uppercase tracking-wider">
-                  <Users size={13} />
-                  <span>Applied</span>
-                </div>
-                <p className="text-2xl sm:text-3xl font-sans font-bold text-blue-400 mt-2 group-hover/stat:scale-105 transition-transform">
-                  {appliedCount}
-                </p>
-              </div>
-
-              {/* APPROVED */}
-              <div
-                onClick={() => setIsModalOpen(true)}
-                className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 hover:border-emerald-500/30 transition-all cursor-pointer group/stat"
-              >
-                <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-semibold uppercase tracking-wider">
-                  <UserCheck size={13} />
-                  <span>Approved</span>
-                </div>
-                <p className="text-2xl sm:text-3xl font-sans font-bold text-emerald-400 mt-2 group-hover/stat:scale-105 transition-transform">
-                  {approvedCount}
-                </p>
-              </div>
-
-              {/* REJECTED */}
-              <div
-                onClick={() => setIsModalOpen(true)}
-                className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 hover:border-red-500/30 transition-all cursor-pointer group/stat"
-              >
-                <div className="flex items-center gap-1.5 text-red-400 text-xs font-semibold uppercase tracking-wider">
-                  <UserMinus size={13} />
-                  <span>Rejected</span>
-                </div>
-                <p className="text-2xl sm:text-3xl font-sans font-bold text-red-400 mt-2 group-hover/stat:scale-105 transition-transform">
-                  {rejectedCount}
-                </p>
-              </div>
-
-              {/* AWAITING */}
-              <div
-                onClick={() => setIsModalOpen(true)}
-                className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 hover:border-amber-500/30 transition-all cursor-pointer group/stat"
-              >
-                <div className="flex items-center gap-1.5 text-amber-400 text-xs font-semibold uppercase tracking-wider">
-                  <Hourglass size={13} />
-                  <span>Awaiting</span>
-                </div>
-                <p className="text-2xl sm:text-3xl font-sans font-bold text-amber-400 mt-2 group-hover/stat:scale-105 transition-transform">
-                  {awaitingCount}
-                </p>
-              </div>
-            </div>
           </div>
-        </motion.div>
+        </div>
 
-        {/* Right Card: CHUNKS PROCESSED (Span 1 Col) */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25, delay: 0.05 }}
-          className="liquid-glass border border-white/10 rounded-3xl p-6 sm:p-8 flex flex-col justify-between shadow-2xl relative overflow-hidden"
-        >
-          <div>
-            <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center mb-6">
-              <Pulse size={24} />
-            </div>
-
-            <p className="text-xs font-sans font-semibold uppercase tracking-wider text-neutral-400">
-              Chunks Processed
+        {/* Queue Body: Loading / Error / Empty / Full */}
+        {isLoadingInitial ? (
+          <div className="divide-y divide-white/10">
+            {[1, 2, 3].map((row) => (
+              <div key={row} className="p-4 sm:p-5 flex items-center justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="h-4 w-44 rounded bg-white/10 motion-safe:animate-pulse" />
+                  <div className="h-3 w-56 rounded bg-white/[0.06] motion-safe:animate-pulse" />
+                </div>
+                <div className="h-8 w-28 rounded-lg bg-white/[0.06] motion-safe:animate-pulse" />
+              </div>
+            ))}
+          </div>
+        ) : loadError ? (
+          <div className="p-8 text-center space-y-3">
+            <p className="text-sm text-red-300">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => fetchAll(false)}
+              className="h-9 px-4 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-white transition-colors cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        ) : filteredApplications.length === 0 ? (
+          <div className="p-10 text-center space-y-1">
+            <p className="text-sm font-medium text-neutral-300">
+              No matching applications
             </p>
-            <p className="text-4xl sm:text-5xl font-sans font-bold text-white tracking-tight mt-2">
-              1.29M
+            <p className="text-xs text-neutral-500">
+              {search
+                ? "Try clearing the search query or switching status tabs."
+                : "New creator applications will appear here as they arrive."}
             </p>
           </div>
+        ) : (
+          <div className="divide-y divide-white/10">
+            {filteredApplications.map((app) => {
+              const isExpanded = !!expandedIds[app._id];
+              const isProcessing = processingId === app._id;
+              const isPending = app.status === "pending" || app.status === "review";
+              const isApproved = app.status === "approved";
+              const isRejected = app.status === "rejected";
+              const channelUrl = getSafeChannelUrl(app.youtubeChannel);
+              const appliedDate = app.createdAt
+                ? format(new Date(app.createdAt), "d MMM yyyy")
+                : "Unknown";
 
-          <p className="text-xs text-neutral-400 mt-6 font-sans">
-            Since launch of the beta
-          </p>
-        </motion.div>
-      </div>
+              return (
+                <div key={app._id} className="bg-transparent">
+                  <div className="p-4 sm:px-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="text-sm font-semibold text-white truncate">
+                          {app.name || app.email.split("@")[0]}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-xs font-medium border ${
+                            isPending
+                              ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                              : isApproved
+                              ? "border-brand-teal/30 bg-brand-teal/10 text-brand-teal"
+                              : "border-red-500/30 bg-red-500/10 text-red-300"
+                          }`}
+                        >
+                          {app.status === "review"
+                            ? "In review"
+                            : app.status.charAt(0).toUpperCase() + app.status.slice(1)}
+                        </span>
+                        <span className="text-xs text-neutral-500 tabular-nums">
+                          {appliedDate}
+                        </span>
+                      </div>
 
-      {/* Beta Applicants Modal (Triggered by Review ↗ or Stat Clicks) */}
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-400">
+                        <span className="font-mono text-neutral-300 select-all">
+                          {app.email}
+                        </span>
+                        <span>Languages: {formatInterests(app.interests)}</span>
+                        {app.channelTitle && <span>Channel: {app.channelTitle}</span>}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(app._id)}
+                        aria-expanded={isExpanded}
+                        className="h-9 px-3 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] active:scale-[0.98] text-xs font-medium text-neutral-300 hover:text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>Details</span>
+                        {isExpanded ? <CaretUp size={13} /> : <CaretDown size={13} />}
+                      </button>
+
+                      {isPending && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleReject(app._id)}
+                            disabled={isProcessing}
+                            className="h-9 px-3.5 rounded-lg border border-red-500/25 bg-red-500/10 hover:bg-red-500/20 active:scale-[0.98] text-xs font-medium text-red-300 transition-colors disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            {isProcessing && <CircleNotch size={12} className="motion-safe:animate-spin" />}
+                            <span>Reject</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleApprove(app._id)}
+                            disabled={isProcessing}
+                            className="h-9 px-3.5 rounded-lg bg-brand-teal hover:bg-brand-teal/90 active:scale-[0.98] text-xs font-semibold text-black transition-colors disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            {isProcessing && <CircleNotch size={12} className="motion-safe:animate-spin" />}
+                            <span>Approve</span>
+                          </button>
+                        </>
+                      )}
+
+                      {isApproved && (
+                        <button
+                          type="button"
+                          onClick={() => handleReject(app._id)}
+                          disabled={isProcessing}
+                          className="h-9 px-3.5 rounded-lg border border-red-500/25 bg-red-500/10 hover:bg-red-500/20 active:scale-[0.98] text-xs font-medium text-red-300 transition-colors disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {isProcessing && <CircleNotch size={12} className="motion-safe:animate-spin" />}
+                          <span>Revoke</span>
+                        </button>
+                      )}
+
+                      {isRejected && (
+                        <button
+                          type="button"
+                          onClick={() => handleApprove(app._id)}
+                          disabled={isProcessing}
+                          className="h-9 px-3.5 rounded-lg bg-white hover:bg-neutral-200 active:scale-[0.98] text-xs font-semibold text-black transition-colors disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {isProcessing && <CircleNotch size={12} className="motion-safe:animate-spin" />}
+                          <span>Restore</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-white/[0.06] bg-black/30 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                      <div>
+                        <p className="text-neutral-500 font-medium">YouTube channel</p>
+                        {channelUrl ? (
+                          <a
+                            href={channelUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 inline-flex items-center gap-1 text-neutral-200 hover:text-white underline underline-offset-2 font-mono"
+                          >
+                            <span className="truncate max-w-[200px]">{app.youtubeChannel}</span>
+                            <ArrowSquareOut size={12} />
+                          </a>
+                        ) : (
+                          <p className="mt-1 text-neutral-400">Not provided</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <p className="text-neutral-500 font-medium">Subscribers</p>
+                        <p className="mt-1 text-neutral-200 tabular-nums">
+                          {app.subscriberCount || "Not provided"}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-neutral-500 font-medium">OBS setup</p>
+                        <p className="mt-1 text-neutral-200">
+                          {app.obsSetup === "needs_guide"
+                            ? "Needs setup guide"
+                            : "Using OBS Studio"}
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-neutral-500 font-medium">Sarvam AI key</p>
+                        <p className="mt-1 text-neutral-200">
+                          {app.sarvamPreference === "bring_own"
+                            ? "Bringing own key"
+                            : "Needs beta key"}
+                        </p>
+                      </div>
+
+                      <div className="sm:col-span-2 lg:col-span-4">
+                        <p className="text-neutral-500 font-medium">Use case</p>
+                        <p className="mt-1 text-neutral-200 leading-relaxed">
+                          {app.reason || "No reason provided."}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       <BetaApplicantsModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useUser } from "@clerk/nextjs";
 import { Broadcast, Copy, Check, Question, Microphone } from "@phosphor-icons/react";
+import { toast } from "sonner";
 import { OBSGuideModal } from "@/app/components/OBSGuideModal";
 import { GlassCard } from "@/app/components/GlassCard";
 import { getIngestBaseUrl } from "@/lib/ingest";
@@ -33,14 +34,22 @@ export function StreamSettingsSection() {
     });
   };
 
-  const copyToClipboard = (text: string, type: "url" | "key") => {
-    navigator.clipboard.writeText(text);
-    if (type === "url") {
-      setCopiedUrl(true);
-      setTimeout(() => setCopiedUrl(false), 2000);
-    } else {
-      setCopiedKey(true);
-      setTimeout(() => setCopiedKey(false), 2000);
+  const copyToClipboard = async (text: string, type: "url" | "key") => {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        toast.error("Clipboard access is unavailable in this browser.");
+        return;
+      }
+      await navigator.clipboard.writeText(text);
+      if (type === "url") {
+        setCopiedUrl(true);
+        setTimeout(() => setCopiedUrl(false), 2000);
+      } else {
+        setCopiedKey(true);
+        setTimeout(() => setCopiedKey(false), 2000);
+      }
+    } catch {
+      toast.error("Failed to copy to clipboard.");
     }
   };
 
@@ -61,31 +70,36 @@ export function StreamSettingsSection() {
 
       <div className="p-6 space-y-4">
         {/* Server URL Row */}
-        <div className="flex items-center justify-between py-2">
-          <span className="text-xs font-sans font-semibold text-neutral-400 uppercase tracking-wider">Server URL</span>
-          <div 
-            className="liquid-glass border border-white/10 rounded-xl px-3 py-1.5 flex items-center gap-2 cursor-pointer hover:border-white/20 transition-all"
+        <div className="flex items-center justify-between gap-3 py-2">
+          <span className="text-xs font-sans font-medium text-neutral-400 shrink-0">Server URL</span>
+          <button
+            type="button"
+            aria-label="Copy server URL"
+            className="liquid-glass border border-white/10 rounded-xl px-3 py-1.5 flex items-center gap-2 min-w-0 max-w-full cursor-pointer hover:border-white/20 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-saffron disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             onClick={() => copyToClipboard(ingestUrl, "url")}
           >
-            <span className="font-mono text-xs text-neutral-300">{ingestUrl}</span>
-            {copiedUrl ? <Check className="w-3.5 h-3.5 text-[#2DD4BF]" /> : <Copy className="w-3.5 h-3.5 text-neutral-500" />}
-          </div>
+            <span className="font-mono text-xs text-neutral-300 truncate">{ingestUrl}</span>
+            {copiedUrl ? <Check className="w-3.5 h-3.5 text-brand-teal shrink-0" /> : <Copy className="w-3.5 h-3.5 text-neutral-500 shrink-0" />}
+          </button>
         </div>
 
         <div className="h-px bg-white/10" />
 
         {/* Stream Key Row */}
-        <div className="flex items-center justify-between py-2">
-          <span className="text-xs font-sans font-semibold text-neutral-400 uppercase tracking-wider">Stream Key</span>
-          <div 
-            className="liquid-glass border border-white/10 rounded-xl px-3 py-1.5 flex items-center gap-2 cursor-pointer hover:border-white/20 transition-all"
+        <div className="flex items-center justify-between gap-3 py-2">
+          <span className="text-xs font-sans font-medium text-neutral-400 shrink-0">Stream key</span>
+          <button
+            type="button"
+            aria-label="Copy stream key"
+            disabled={!user?.id}
+            className="liquid-glass border border-white/10 rounded-xl px-3 py-1.5 flex items-center gap-2 min-w-0 max-w-full cursor-pointer hover:border-white/20 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-saffron disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             onClick={() => user?.id && copyToClipboard(user.id, "key")}
           >
-            <span className="font-mono text-xs text-neutral-300">
+            <span className="font-mono text-xs text-neutral-300 truncate">
               {user?.id ? `${user.id.slice(0, 10)}••••••••` : "••••••••••••••••"}
             </span>
-            {copiedKey ? <Check className="w-3.5 h-3.5 text-[#2DD4BF]" /> : <Copy className="w-3.5 h-3.5 text-neutral-500" />}
-          </div>
+            {copiedKey ? <Check className="w-3.5 h-3.5 text-brand-teal shrink-0" /> : <Copy className="w-3.5 h-3.5 text-neutral-500 shrink-0" />}
+          </button>
         </div>
 
         <div className="h-px bg-white/10" />
@@ -93,22 +107,28 @@ export function StreamSettingsSection() {
         {/* Audio Source Dropdown Row */}
         <div className="space-y-2 pt-1">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-sans font-semibold text-neutral-400 uppercase tracking-wider flex items-center gap-1.5">
+            <label
+              htmlFor="translation-source-select"
+              className="text-xs font-sans font-medium text-neutral-400 flex items-center gap-1.5"
+            >
               <Microphone className="w-3.5 h-3.5 text-neutral-400" />
-              Translate Audio From
-            </span>
-            <button 
+              Translate audio from
+            </label>
+            <button
+              type="button"
               onClick={() => setShowGuide(true)}
-              className="text-xs text-neutral-400 hover:text-white transition-colors flex items-center gap-1"
+              className="text-xs text-neutral-400 hover:text-white active:opacity-80 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-saffron disabled:opacity-50 transition-colors flex items-center gap-1 cursor-pointer"
             >
               <Question className="w-3.5 h-3.5" />
               <span>Guide</span>
             </button>
           </div>
           <select
+            id="translation-source-select"
+            aria-label="Translate audio from"
             value={translationSource}
             onChange={handleSourceChange}
-            className="w-full text-xs font-sans bg-white/[0.02] border border-white/10 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-white/30 transition-all cursor-pointer"
+            className="w-full text-xs font-sans bg-white/[0.02] border border-white/10 rounded-xl px-3.5 py-2.5 text-white outline-none focus:border-white/30 focus-visible:ring-2 focus-visible:ring-accent-saffron active:border-white/30 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
             <option value="mic_only" className="bg-neutral-900 text-white">Microphone (Right channel)</option>
             <option value="desktop_only" className="bg-neutral-900 text-white">Desktop (Left channel)</option>

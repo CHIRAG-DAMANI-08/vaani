@@ -77,6 +77,7 @@ export function AudioMeter() {
           position="right"
         >
           <span
+            tabIndex={0}
             className="inline-flex items-center gap-1 text-[11px] font-sans font-semibold px-2 py-0.5 rounded-md transition-colors duration-200 cursor-help"
             style={{
               backgroundColor: `${vad.color}15`,
@@ -91,7 +92,10 @@ export function AudioMeter() {
           content="RMS (Root Mean Square) is your audio volume. ZCR (Zero-Crossing Rate) helps detect speech vs. background noise."
           position="left"
         >
-          <span className="text-[10px] font-mono text-neutral-400 cursor-help border-b border-dashed border-white/20">
+          <span
+            tabIndex={0}
+            className="text-[10px] font-mono text-neutral-400 cursor-help border-b border-dashed border-white/20"
+          >
             RMS {level.rms}
           </span>
         </Tooltip>

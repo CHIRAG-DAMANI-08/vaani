@@ -11,7 +11,7 @@ import { Footer } from "./Footer";
 export default function Landing() {
   useLenis();
   return (
-    <div className="grain relative bg-background text-foreground min-h-screen" data-testid="landing-page">
+    <div className="landing-dark grain relative bg-background text-foreground min-h-screen" data-testid="landing-page">
       <Navbar />
       <Hero />
       <AudienceChanged />

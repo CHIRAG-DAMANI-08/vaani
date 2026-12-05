@@ -5,7 +5,7 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { User } from "@/lib/models/user";
 import { rateLimit } from "@/lib/rate-limit";
 
-export async function GET(request: Request) {
+export async function GET() {
   const { userId } = await auth();
   if (!userId) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
@@ -33,8 +33,10 @@ export async function GET(request: Request) {
     }
 
     // Access global tracking state set by the custom WS server
-    const globalAny = global as any;
-    const activeStatusMap = globalAny.activeObsStatus as Map<string, { obsConnected: boolean; lastSeen: number }> | undefined;
+    const globalForObs = globalThis as typeof globalThis & {
+      activeObsStatus?: Map<string, { obsConnected: boolean; lastSeen: number }>;
+    };
+    const activeStatusMap = globalForObs.activeObsStatus;
     
     let connected = false;
     if (activeStatusMap?.has(userId)) {

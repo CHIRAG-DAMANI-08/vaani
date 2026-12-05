@@ -17,7 +17,7 @@ export function ContentPageShell({ children }: { children: ReactNode }) {
 
   return (
     <div
-      className="grain relative min-h-screen bg-background text-foreground"
+      className="landing-dark grain relative min-h-screen bg-background text-foreground"
       data-testid="content-page"
     >
       <Navbar />

@@ -19,7 +19,9 @@ export async function requireMembershipForLayout() {
   if (!userId) redirect("/sign-in");
 
   // Admins bypass beta membership checks entirely
-  if (await isAdmin()) return { status: "approved", applicationEmail: "admin" } as any;
+  if (await isAdmin()) {
+    return { status: "approved", applicationEmail: "admin" };
+  }
 
   await connectToDatabase();
 
@@ -171,8 +173,9 @@ export async function requireMembership():
 
 export async function claimMembership(
   userId: string,
-  _unused: string
+  _applicationEmail?: string
 ): Promise<{ ok: true } | { error: string; status: number }> {
+  void _applicationEmail;
   const { userId: authUserId } = await auth();
   if (!authUserId || authUserId !== userId) {
     return { error: "unauthorized", status: 401 };

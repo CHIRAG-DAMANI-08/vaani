@@ -26,7 +26,7 @@ export function getTransporter() {
   });
 }
 
-export async function sendEmail({ to, subject, html, replyTo }: SendEmailParams): Promise<{ success: boolean; messageId?: string; error?: any }> {
+export async function sendEmail({ to, subject, html, replyTo }: SendEmailParams): Promise<{ success: boolean; messageId?: string; error?: unknown }> {
   const transporter = getTransporter();
   const from = process.env.SMTP_FROM ?? "Vaani <noreply@vaani.live>";
 

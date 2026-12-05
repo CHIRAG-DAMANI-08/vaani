@@ -34,7 +34,7 @@ export function OnboardingWizard() {
 
   // User preferences from beta signup
   const [obsSetup, setObsSetup] = useState<"using_obs" | "needs_guide">("using_obs");
-  const [sarvamPreference, setSarvamPreference] = useState<"need_key" | "bring_own">("need_key");
+  const [, setSarvamPreference] = useState<"need_key" | "bring_own">("need_key");
   const [currentKeyChoice, setCurrentKeyChoice] = useState<"need_key" | "bring_own">("need_key");
 
   // Key details

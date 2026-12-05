@@ -3,11 +3,11 @@
 import { useState, useEffect, useCallback } from "react";
 import { CircleNotch, Database, Tray, Users, CheckCircle, Clock, XCircle } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { BetaApplicationRow } from "./BetaApplicationRow";
+import { BetaApplicationRow, type BetaApplicationRowProps } from "./BetaApplicationRow";
 import { AdminToolbar } from "./AdminToolbar";
 
 export function BetaApplicationsTable() {
-  const [applications, setApplications] = useState<any[]>([]);
+  const [applications, setApplications] = useState<Array<BetaApplicationRowProps["application"]>>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,8 +39,8 @@ export function BetaApplicationsTable() {
       setApplications(data.applications || []);
       setTotalPages(data.pagination?.totalPages || 1);
       setTotalCount(data.pagination?.total || (data.applications?.length || 0));
-    } catch (err: any) {
-      setError(err?.message || "Failed to load applications");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to load applications");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -79,8 +79,8 @@ export function BetaApplicationsTable() {
         );
       }
       fetchApplications(true);
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to approve application");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to approve application");
       fetchApplications(true);
     } finally {
       setProcessingId(null);
@@ -116,8 +116,8 @@ export function BetaApplicationsTable() {
         );
       }
       fetchApplications(true);
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to update application");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to update application");
       fetchApplications(true);
     } finally {
       setProcessingId(null);

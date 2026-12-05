@@ -290,7 +290,7 @@ export default function SettingsPage() {
                         setErrorCode(null);
                       }}
                       placeholder="Paste your Sarvam API key..."
-                      className="w-full rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-2.5 pr-10 text-xs font-mono text-white outline-none focus:border-white/30 transition-all placeholder:text-neutral-600"
+                      className="w-full rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-2.5 pr-10 text-xs font-mono text-white outline-none focus:border-white/30 transition-colors placeholder:text-neutral-600"
                     />
                     <button
                       type="button"
@@ -317,7 +317,7 @@ export default function SettingsPage() {
                   <button
                     disabled={!canSubmit}
                     onClick={handleSaveKey}
-                    className="px-4 py-2 rounded-full text-xs font-semibold bg-white text-black hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center gap-2"
+                    className="px-4 py-2 rounded-full text-xs font-semibold bg-white text-black hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center gap-2"
                   >
                     {actionState === "loading" ? (
                       <CircleNotch className="w-3.5 h-3.5 animate-spin" />

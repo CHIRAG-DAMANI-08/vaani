@@ -1,8 +1,5 @@
 "use client";
 
-import { useState } from "react";
-import { LANG_BY_BCP47 } from "@/lib/language-registry";
-
 interface InterestPillGroupProps {
   selected: string[];
   onChange: (languages: string[]) => void;

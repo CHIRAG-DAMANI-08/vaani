@@ -3,8 +3,6 @@
 import { useRef, useState } from "react";
 import { motion, useScroll, useTransform } from "framer-motion";
 import { toast } from "sonner";
-import { joinWaitlist } from "@/app/actions/join-waitlist";
-import { logger } from "@/lib/logger";
 
 const HERO_VIDEO =
   "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260325_120549_0cd82c36-56b3-4dd9-b190-069cfc3a623f.mp4";
@@ -23,7 +21,7 @@ const lineReveal = {
 export const HeroSection = () => {
   const ref = useRef<HTMLElement>(null);
   const [email, setEmail] = useState("");
-  const [pending, setPending] = useState(false);
+  const [pending] = useState(false);
 
   const { scrollYProgress } = useScroll({
     target: ref,

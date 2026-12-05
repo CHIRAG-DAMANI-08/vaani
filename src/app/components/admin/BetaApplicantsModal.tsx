@@ -93,10 +93,8 @@ export function BetaApplicantsModal({
   };
 
   const formatLanguages = (interests?: string[]) => {
-    if (!interests || interests.length === 0) return "Hindi → Tamil, Telugu";
-    const mapped = interests.map((code) => LANGUAGE_LABELS[code] || code);
-    if (mapped.length === 1) return mapped[0];
-    return `Hindi → ${mapped.join(", ")}`;
+    if (!interests || interests.length === 0) return "Not specified";
+    return interests.map((code) => LANGUAGE_LABELS[code] || code).join(", ");
   };
 
   const getApplicationShortId = (id: string) => {
@@ -118,7 +116,7 @@ export function BetaApplicantsModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.25 }}
-          className="fixed inset-0 bg-black/85 backdrop-blur-md"
+          className="fixed inset-0 bg-black/85"
           onClick={onClose}
         />
 
@@ -128,7 +126,7 @@ export function BetaApplicantsModal({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 15 }}
           transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full max-w-3xl bg-[#09090b] border border-white/15 rounded-3xl overflow-hidden text-white shadow-2xl my-6 max-h-[92vh] flex flex-col z-10"
+          className="relative w-full max-w-3xl bg-surface-modal border border-white/15 rounded-3xl overflow-hidden text-white my-6 max-h-[92vh] flex flex-col z-10"
         >
           {/* Top Bar Header */}
           <div className="p-6 sm:p-8 pb-4 border-b border-white/10 relative shrink-0">
@@ -151,46 +149,46 @@ export function BetaApplicantsModal({
             <div className="flex flex-wrap items-center gap-2 mt-5">
               <button
                 onClick={() => setFilter("pending")}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold tracking-wider uppercase transition-all cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium tabular-nums transition-colors cursor-pointer ${
                   filter === "pending"
                     ? "bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm"
                     : "bg-white/[0.04] text-neutral-400 border border-white/10 hover:text-white"
                 }`}
               >
-                Applied · {counts.applied}
+                Applied ({counts.applied})
               </button>
 
               <button
                 onClick={() => setFilter("approved")}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold tracking-wider uppercase transition-all cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium tabular-nums active:scale-[0.98] transition-colors cursor-pointer ${
                   filter === "approved"
-                    ? "bg-[#2DD4BF]/20 text-[#2DD4BF] border border-[#2DD4BF]/40 shadow-sm"
+                    ? "bg-brand-teal/20 text-brand-teal border border-brand-teal/40"
                     : "bg-white/[0.04] text-neutral-400 border border-white/10 hover:text-white"
                 }`}
               >
-                Approved · {counts.approved}
+                Approved ({counts.approved})
               </button>
 
               <button
                 onClick={() => setFilter("rejected")}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold tracking-wider uppercase transition-all cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium tabular-nums transition-colors cursor-pointer ${
                   filter === "rejected"
                     ? "bg-red-500/20 text-red-400 border border-red-500/40 shadow-sm"
                     : "bg-white/[0.04] text-neutral-400 border border-white/10 hover:text-white"
                 }`}
               >
-                Rejected · {counts.rejected}
+                Rejected ({counts.rejected})
               </button>
 
               <button
                 onClick={() => setFilter("all")}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold tracking-wider uppercase transition-all cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium tabular-nums transition-colors cursor-pointer ${
                   filter === "all"
-                    ? "bg-white text-black border border-white font-bold"
+                    ? "bg-white text-black border border-white font-semibold"
                     : "bg-white/[0.04] text-neutral-400 border border-white/10 hover:text-white"
                 }`}
               >
-                All · {counts.all}
+                All ({counts.all})
               </button>
             </div>
           </div>
@@ -220,7 +218,7 @@ export function BetaApplicantsModal({
                     layout
                     initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="rounded-2xl bg-white/[0.03] border border-white/10 hover:border-white/20 transition-all overflow-hidden shadow-lg"
+                    className="rounded-2xl bg-white/[0.03] border border-white/10 hover:border-white/20 transition-colors overflow-hidden shadow-lg"
                   >
                     {/* Main Row */}
                     <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -235,18 +233,18 @@ export function BetaApplicantsModal({
                               {app.name || app.email.split("@")[0]}
                             </span>
                             {isApplied && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                                ● Applied
+                              <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                Applied
                               </span>
                             )}
                             {isApproved && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30">
-                                ● Approved
+                              <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-brand-teal/15 text-brand-teal border border-brand-teal/30">
+                                Approved
                               </span>
                             )}
                             {isRejected && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-red-500/15 text-red-400 border border-red-500/30">
-                                ● Rejected
+                              <span className="px-2 py-0.5 rounded-md text-xs font-medium bg-red-500/15 text-red-400 border border-red-500/30">
+                                Rejected
                               </span>
                             )}
                           </div>
@@ -256,14 +254,14 @@ export function BetaApplicantsModal({
 
                       {/* Right: Date, ID, and Details Button */}
                       <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                        <div className="text-left sm:text-right text-[11px] text-neutral-400">
+                        <div className="text-left sm:text-right text-xs text-neutral-400">
                           <p>Applied {appliedDate}</p>
                           <p className="font-mono text-neutral-500">{getApplicationShortId(app._id)}</p>
                         </div>
 
                         <button
                           onClick={() => toggleExpand(app._id)}
-                          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1 ${
+                          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer flex items-center gap-1 ${
                             isExpanded
                               ? "bg-white text-black border-white"
                               : "bg-white/[0.05] text-neutral-300 border-white/15 hover:bg-white/10 hover:text-white"
@@ -275,7 +273,7 @@ export function BetaApplicantsModal({
                       </div>
                     </div>
 
-                    {/* Expandable Details Drawer (Matches Image 3) */}
+                    {/* Expandable Details Drawer */}
                     <AnimatePresence>
                       {isExpanded && (
                         <motion.div
@@ -293,11 +291,13 @@ export function BetaApplicantsModal({
                                 <Television size={14} />
                               </div>
                               <div>
-                                <p className="font-semibold text-neutral-400 uppercase text-[10px] tracking-wider">
+                                <p className="font-medium text-neutral-400 text-xs">
                                   Platform
                                 </p>
                                 <p className="text-white font-medium mt-0.5">
-                                  YouTube · {app.streamFrequency || "5 streams/wk"}
+                                  {app.streamFrequency
+                                    ? `YouTube (${app.streamFrequency})`
+                                    : "YouTube"}
                                 </p>
                               </div>
                             </div>
@@ -308,11 +308,11 @@ export function BetaApplicantsModal({
                                 <Users size={14} />
                               </div>
                               <div>
-                                <p className="font-semibold text-neutral-400 uppercase text-[10px] tracking-wider">
+                                <p className="font-medium text-neutral-400 text-xs">
                                   Audience
                                 </p>
-                                <p className="text-white font-medium mt-0.5">
-                                  {app.subscriberCount || "84,200 followers · 1,900 avg"}
+                                <p className="text-white font-medium mt-0.5 tabular-nums">
+                                  {app.subscriberCount || "Not provided"}
                                 </p>
                               </div>
                             </div>
@@ -323,7 +323,7 @@ export function BetaApplicantsModal({
                                 <Translate size={14} />
                               </div>
                               <div>
-                                <p className="font-semibold text-neutral-400 uppercase text-[10px] tracking-wider">
+                                <p className="font-medium text-neutral-400 text-xs">
                                   Languages
                                 </p>
                                 <p className="text-white font-medium mt-0.5">
@@ -338,21 +338,25 @@ export function BetaApplicantsModal({
                                 <ArrowSquareOut size={14} />
                               </div>
                               <div className="min-w-0">
-                                <p className="font-semibold text-neutral-400 uppercase text-[10px] tracking-wider">
+                                <p className="font-medium text-neutral-400 text-xs">
                                   Channel
                                 </p>
-                                <a
-                                  href={
-                                    app.youtubeChannel?.startsWith("http")
-                                      ? app.youtubeChannel
-                                      : `https://youtube.com/${app.youtubeChannel || "@creator"}`
-                                  }
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-neutral-200 hover:text-white font-mono underline underline-offset-2 truncate block mt-0.5"
-                                >
-                                  {app.youtubeChannel || "youtube.com/@aaravplays"}
-                                </a>
+                                {app.youtubeChannel ? (
+                                  <a
+                                    href={
+                                      app.youtubeChannel.startsWith("http")
+                                        ? app.youtubeChannel
+                                        : `https://youtube.com/${app.youtubeChannel}`
+                                    }
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-neutral-200 hover:text-white font-mono underline underline-offset-2 truncate block mt-0.5"
+                                  >
+                                    {app.youtubeChannel}
+                                  </a>
+                                ) : (
+                                  <p className="text-neutral-400 mt-0.5">Not provided</p>
+                                )}
                               </div>
                             </div>
 
@@ -362,7 +366,7 @@ export function BetaApplicantsModal({
                                 <Key size={14} />
                               </div>
                               <div>
-                                <p className="font-semibold text-neutral-400 uppercase text-[10px] tracking-wider">
+                                <p className="font-medium text-neutral-400 text-xs">
                                   Sarvam Key
                                 </p>
                                 <p className="text-white font-medium mt-0.5">
@@ -379,7 +383,7 @@ export function BetaApplicantsModal({
                                 <VideoCamera size={14} />
                               </div>
                               <div>
-                                <p className="font-semibold text-neutral-400 uppercase text-[10px] tracking-wider">
+                                <p className="font-medium text-neutral-400 text-xs">
                                   OBS Setup
                                 </p>
                                 <p className="text-white font-medium mt-0.5">
@@ -393,12 +397,11 @@ export function BetaApplicantsModal({
 
                           {/* Why They Want In */}
                           <div className="pt-2">
-                            <p className="font-semibold text-neutral-400 uppercase text-[10px] tracking-wider mb-1.5">
-                              Why They Want In
+                            <p className="font-medium text-neutral-400 text-xs mb-1.5">
+                              Why they want in
                             </p>
                             <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 text-neutral-200 text-xs sm:text-sm leading-relaxed">
-                              {app.reason ||
-                                "I stream Valorant in Hindi but half my chat is from Chennai and Hyderabad. Live translated audio channels would let me keep one stream instead of three."}
+                              {app.reason || "No reason provided."}
                             </div>
                           </div>
                         </motion.div>
@@ -412,18 +415,18 @@ export function BetaApplicantsModal({
                           <button
                             onClick={() => onReject(app._id)}
                             disabled={isProcessing}
-                            className="px-4 py-2 rounded-xl text-xs font-bold bg-red-500/10 text-red-400 border border-red-500/25 hover:bg-red-500/20 disabled:opacity-40 flex items-center gap-1.5 transition-colors cursor-pointer"
+                            className="px-4 py-2 rounded-xl text-xs font-semibold bg-red-500/10 text-red-400 border border-red-500/25 hover:bg-red-500/20 active:scale-[0.98] disabled:opacity-40 flex items-center gap-1.5 transition-colors cursor-pointer"
                           >
-                            {isProcessing ? <CircleNotch size={12} className="animate-spin" /> : <X size={12} />}
-                            ✕ Reject
+                            {isProcessing ? <CircleNotch size={12} className="motion-safe:animate-spin" /> : <X size={12} />}
+                            Reject
                           </button>
                           <button
                             onClick={() => onApprove(app._id)}
                             disabled={isProcessing}
-                            className="px-4 py-2 rounded-xl text-xs font-bold bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30 hover:bg-[#2DD4BF]/25 disabled:opacity-40 flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+                            className="px-4 py-2 rounded-xl text-xs font-semibold bg-brand-teal/15 text-brand-teal border border-brand-teal/30 hover:bg-brand-teal/25 active:scale-[0.98] disabled:opacity-40 flex items-center gap-1.5 transition-colors cursor-pointer"
                           >
-                            {isProcessing ? <CircleNotch size={12} className="animate-spin" /> : <Check size={12} />}
-                            ✓ Approve
+                            {isProcessing ? <CircleNotch size={12} className="motion-safe:animate-spin" /> : <Check size={12} />}
+                            Approve
                           </button>
                         </>
                       )}
@@ -432,9 +435,9 @@ export function BetaApplicantsModal({
                         <button
                           onClick={() => onReject(app._id)}
                           disabled={isProcessing}
-                          className="px-4 py-2 rounded-xl text-xs font-bold bg-red-500/10 text-red-400 border border-red-500/25 hover:bg-red-500/20 disabled:opacity-40 flex items-center gap-1.5 transition-colors cursor-pointer"
+                          className="px-4 py-2 rounded-xl text-xs font-semibold bg-red-500/10 text-red-400 border border-red-500/25 hover:bg-red-500/20 active:scale-[0.98] disabled:opacity-40 flex items-center gap-1.5 transition-colors cursor-pointer"
                         >
-                          {isProcessing ? <CircleNotch size={12} className="animate-spin" /> : <X size={12} />}
+                          {isProcessing ? <CircleNotch size={12} className="motion-safe:animate-spin" /> : <X size={12} />}
                           Revoke Access
                         </button>
                       )}
@@ -443,9 +446,9 @@ export function BetaApplicantsModal({
                         <button
                           onClick={() => onApprove(app._id)}
                           disabled={isProcessing}
-                          className="px-4 py-2 rounded-xl text-xs font-bold bg-white text-black hover:bg-neutral-200 disabled:opacity-40 flex items-center gap-1.5 transition-colors cursor-pointer"
+                          className="px-4 py-2 rounded-xl text-xs font-semibold bg-white text-black hover:bg-neutral-200 active:scale-[0.98] disabled:opacity-40 flex items-center gap-1.5 transition-colors cursor-pointer"
                         >
-                          {isProcessing ? <CircleNotch size={12} className="animate-spin" /> : <Check size={12} />}
+                          {isProcessing ? <CircleNotch size={12} className="motion-safe:animate-spin" /> : <Check size={12} />}
                           Restore & Approve
                         </button>
                       )}

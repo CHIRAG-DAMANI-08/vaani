@@ -5,9 +5,10 @@ import { auth } from "@clerk/nextjs/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { User } from "@/lib/models/user";
 import { translateText, textToSpeech } from "@/lib/sarvam-pipeline";
-import { LANGUAGE_REGISTRY, LANG_MAP } from "@/lib/language-registry";
+import { LANG_MAP } from "@/lib/language-registry";
 import { decryptKey } from "@/lib/encryption";
 import { validateCSRF } from "@/lib/csrf";
+import { DEFAULT_PACE, DEFAULT_SPEAKER, clampPace, normalizeSpeaker } from "@/lib/tts-config";
 
 /**
  * POST /api/test-pipeline
@@ -41,7 +42,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "INVALID_JSON" }, { status: 400 });
   }
 
-  const { text, targetLanguages, speaker = "shubh", pace = 1.0 } = body;
+  const { text, targetLanguages, speaker = DEFAULT_SPEAKER, pace = DEFAULT_PACE } = body;
 
   if (!text || typeof text !== "string" || !text.trim()) {
     return NextResponse.json({ error: "TEXT_REQUIRED" }, { status: 400 });
@@ -53,7 +54,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "LANGUAGES_REQUIRED" }, { status: 400 });
   }
 
-  const clampedPace = Math.min(2.0, Math.max(0.5, pace));
+  const validSpeaker = normalizeSpeaker(speaker);
+  if (!validSpeaker) {
+    return NextResponse.json({ error: "INVALID_SPEAKER" }, { status: 400 });
+  }
+
+  const clampedPace = clampPace(typeof pace === "number" ? pace : DEFAULT_PACE);
 
   // Validate language IDs
   const validLangs = targetLanguages.filter((l) => LANG_MAP[l]);
@@ -87,7 +93,15 @@ export async function POST(req: Request) {
     const translateMs = Date.now() - translateStart;
 
     const successfulTranslations = translateResults
-      .filter((r): r is PromiseFulfilledResult<any> => r.status === "fulfilled")
+      .filter(
+        (
+          r
+        ): r is PromiseFulfilledResult<{
+          langId: string;
+          targetCode: string;
+          translatedText: string;
+        }> => r.status === "fulfilled"
+      )
       .map((r) => r.value);
 
     if (successfulTranslations.length === 0) {
@@ -102,10 +116,10 @@ export async function POST(req: Request) {
     const ttsResults = await Promise.allSettled(
       successfulTranslations.map(async ({ langId, targetCode, translatedText }) => {
         const tts = await textToSpeech(translatedText, targetCode, apiKey, {
-          speaker,
+          speaker: validSpeaker,
           pace: clampedPace,
         });
-        return { langId, translatedText, audioBase64: tts.audioBase64, speaker };
+        return { langId, translatedText, audioBase64: tts.audioBase64, speaker: tts.speaker ?? validSpeaker };
       })
     );
 
@@ -113,7 +127,16 @@ export async function POST(req: Request) {
     const totalMs = Date.now() - totalStart;
 
     const results = ttsResults
-      .filter((r): r is PromiseFulfilledResult<any> => r.status === "fulfilled")
+      .filter(
+        (
+          r
+        ): r is PromiseFulfilledResult<{
+          langId: string;
+          translatedText: string;
+          audioBase64: string;
+          speaker: string;
+        }> => r.status === "fulfilled"
+      )
       .map((r) => r.value);
 
     if (results.length === 0) {

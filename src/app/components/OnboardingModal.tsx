@@ -132,8 +132,8 @@ export function OnboardingModal({ onClose }: { onClose?: () => void }) {
         new Promise((_, reject) => setTimeout(() => reject(new Error("TIMEOUT")), 8000))
       ]);
       await obsClient.disconnect();
-    } catch (err: any) {
-      if (err?.code === 4009) {
+    } catch (err: unknown) {
+      if (typeof err === "object" && err !== null && "code" in err && err.code === 4009) {
         setErrorCode2("OBS_AUTH_FAILED");
       } else {
         setErrorCode2("OBS_UNREACHABLE");

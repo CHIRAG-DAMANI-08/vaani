@@ -12,27 +12,22 @@ interface PeaceHand3DProps {
 
 export function PeaceHand3D({ onCoordsChange }: PeaceHand3DProps) {
   const mountRef = useRef<HTMLDivElement>(null);
-  const [loaded, setLoaded] = useState(false);
-  const [webGlSupported, setWebGlSupported] = useState(true);
+  const [webGlSupported, setWebGlSupported] = useState(() => {
+    if (typeof document === "undefined") return true;
+    try {
+      const canvas = document.createElement("canvas");
+      return Boolean(canvas.getContext("webgl") || canvas.getContext("experimental-webgl"));
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
+    if (!webGlSupported) return;
     const container = mountRef.current;
     if (!container) return;
 
     let isDisposed = false;
-
-    // Check WebGL support
-    try {
-      const canvas = document.createElement("canvas");
-      const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
-      if (!gl) {
-        setWebGlSupported(false);
-        return;
-      }
-    } catch {
-      setWebGlSupported(false);
-      return;
-    }
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
@@ -140,8 +135,11 @@ export function PeaceHand3D({ onCoordsChange }: PeaceHand3DProps) {
 
                 // Explicitly compute vertex tangents on the Draco-decoded geometry
                 try {
-                  if (typeof (mesh.geometry as any).computeTangents === "function") {
-                    (mesh.geometry as any).computeTangents();
+                  const geom = mesh.geometry as THREE.BufferGeometry & {
+                    computeTangents?: () => void;
+                  };
+                  if (typeof geom.computeTangents === "function") {
+                    geom.computeTangents();
                   }
                 } catch (e) {
                   console.warn("Notice: Tangents already present or non-tangent geometry", e);
@@ -180,7 +178,6 @@ export function PeaceHand3D({ onCoordsChange }: PeaceHand3DProps) {
             model.scale.setScalar(0); // Start from 0 for slow scale-up entrance
 
             scene.add(model);
-            setLoaded(true);
           },
           undefined,
           (error) => {
@@ -232,7 +229,7 @@ export function PeaceHand3D({ onCoordsChange }: PeaceHand3DProps) {
 
     // Render loop with slow, smooth, and graceful damping
     let animationFrameId: number;
-    let clock = new THREE.Clock();
+    const clock = new THREE.Clock();
 
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
@@ -278,7 +275,7 @@ export function PeaceHand3D({ onCoordsChange }: PeaceHand3DProps) {
       }
       renderer.dispose();
     };
-  }, [onCoordsChange]);
+  }, [onCoordsChange, webGlSupported]);
 
   if (!webGlSupported) {
     return (

@@ -39,12 +39,14 @@ const serializers = {
 
 // ── Singleton ───────────────────────────────────────────────────────────────
 // Cache on globalThis to survive Next.js hot-reload and module re-evaluation.
-const globalAny = globalThis as any;
+const globalForLogger = globalThis as typeof globalThis & {
+  __vaaniLogger?: pino.Logger;
+};
 
-if (!globalAny.__vaaniLogger) {
+if (!globalForLogger.__vaaniLogger) {
   if (!isServer) {
     // Browser — no real logging
-    globalAny.__vaaniLogger = createNoopLogger();
+    globalForLogger.__vaaniLogger = createNoopLogger();
   } else {
     const isDev = process.env.NODE_ENV !== "production";
     const level = process.env.LOG_LEVEL ?? (isDev ? "debug" : "info");
@@ -65,12 +67,12 @@ if (!globalAny.__vaaniLogger) {
         )
       : pino({ level, redact, serializers });
 
-    globalAny.__vaaniLogger = baseLogger;
+    globalForLogger.__vaaniLogger = baseLogger;
   }
 }
 
 // ── Exported logger ─────────────────────────────────────────────────────────
-export const logger: pino.Logger = globalAny.__vaaniLogger;
+export const logger: pino.Logger = globalForLogger.__vaaniLogger;
 
 /** Create a child logger with bound context (e.g., { userId, seq }). */
 export function childLogger(context: object): pino.Logger {

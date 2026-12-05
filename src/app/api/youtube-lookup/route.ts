@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 function cleanYoutubeInput(input: string): { handle: string; fullUrl: string } {
-  let clean = input.trim();
+  const clean = input.trim();
   if (clean.startsWith("http://") || clean.startsWith("https://")) {
     try {
       const parsed = new URL(clean);
@@ -123,7 +123,7 @@ export async function GET(req: NextRequest) {
         avatar: null,
       },
     });
-  } catch (error) {
+  } catch {
     return NextResponse.json({
       ok: true,
       channel: {

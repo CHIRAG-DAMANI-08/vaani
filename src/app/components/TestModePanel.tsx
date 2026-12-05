@@ -4,6 +4,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Flask, Play, Pause, CircleNotch, WarningCircle, CaretDown, CaretUp, Microphone } from "@phosphor-icons/react";
 import { LANGUAGE_REGISTRY } from "@/lib/language-registry";
+import { DEFAULT_SPEAKER, SPEAKER_OPTIONS, normalizeSpeaker } from "@/lib/tts-config";
 import { GlassCard } from "@/app/components/GlassCard";
 import { useCSRF } from "@/lib/use-csrf";
 
@@ -15,17 +16,12 @@ const PRESETS = [
   "Donation received — thank you!",
 ];
 
-// Valid bulbul:v3 speakers (v1 voices like arjun/anushka were retired).
-const VOICE_SPEAKERS = [
-  { id: "shubh", name: "Shubh", gender: "Male" },
-  { id: "ritu", name: "Ritu", gender: "Female" },
-  { id: "kavya", name: "Kavya", gender: "Female" },
-  { id: "aditya", name: "Aditya", gender: "Male" },
-  { id: "priya", name: "Priya", gender: "Female" },
-  { id: "rahul", name: "Rahul", gender: "Male" },
-  { id: "tanya", name: "Tanya", gender: "Female" },
-  { id: "tarun", name: "Tarun", gender: "Male" },
-];
+// Curated bulbul:v3 speakers from shared registry
+const VOICE_SPEAKERS = SPEAKER_OPTIONS.slice(0, 8).map((s) => ({
+  id: s.id,
+  name: s.label.split(" — ")[0],
+  gender: s.gender,
+}));
 
 type TestResult = {
   languageId: string;
@@ -69,7 +65,9 @@ export function TestModePanel() {
   useEffect(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("vaani_tts_speaker");
-      if (saved) setSelectedSpeaker(saved);
+      const valid = normalizeSpeaker(saved);
+      if (valid) setSelectedSpeaker(valid);
+      else if (saved) setSelectedSpeaker(DEFAULT_SPEAKER);
     }
   }, []);
 
@@ -167,8 +165,10 @@ export function TestModePanel() {
   return (
     <GlassCard className="w-full">
       {/* Header */}
-      <div
-        className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-white/10 cursor-pointer hover:bg-white/[0.02] transition-colors"
+      <button
+        type="button"
+        aria-expanded={!collapsed}
+        className="w-full flex items-center justify-between px-6 pt-5 pb-4 border-b border-white/10 cursor-pointer hover:bg-white/[0.02] transition-colors text-left"
         onClick={() => setCollapsed((c) => !c)}
       >
         <div className="flex items-center gap-3.5">
@@ -187,10 +187,10 @@ export function TestModePanel() {
             </p>
           </div>
         </div>
-        <button className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition-colors">
+        <span className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition-colors">
           {collapsed ? <CaretDown className="w-4 h-4" /> : <CaretUp className="w-4 h-4" />}
-        </button>
-      </div>
+        </span>
+      </button>
 
       {!collapsed && (
         <div className="p-6 space-y-5 cursor-default">
@@ -199,8 +199,9 @@ export function TestModePanel() {
             {PRESETS.map((preset) => (
               <button
                 key={preset}
+                type="button"
                 onClick={() => setText(preset)}
-                className={`text-xs font-sans px-3.5 py-1.5 rounded-full border transition-all cursor-pointer ${
+                className={`text-xs font-sans px-3.5 py-1.5 rounded-full border transition-colors cursor-pointer ${
                   text === preset
                     ? "bg-white text-black border-white font-medium"
                     : "liquid-glass border-white/10 text-neutral-300 hover:text-white hover:border-white/25"
@@ -214,11 +215,12 @@ export function TestModePanel() {
           {/* Text input */}
           <div className="relative">
             <textarea
+              aria-label="Sample text for pipeline test"
               value={text}
               onChange={(e) => setText(e.target.value.slice(0, 500))}
               placeholder="Type something to test your TTS voice..."
               rows={3}
-              className="w-full bg-white/[0.02] border border-white/10 rounded-xl px-4 py-3 font-sans text-sm text-white resize-none focus:outline-none focus:border-white/30 transition-all placeholder:text-neutral-500"
+              className="w-full bg-white/[0.02] border border-white/10 rounded-xl px-4 py-3 font-sans text-sm text-white resize-none focus:border-white/30 transition-colors placeholder:text-neutral-500"
             />
             <span className="absolute bottom-3 right-4 text-[11px] text-neutral-500 font-mono">
               {text.length}/500
@@ -234,8 +236,9 @@ export function TestModePanel() {
               {availableLangs.map((lang) => (
                 <button
                   key={lang.id}
+                  type="button"
                   onClick={() => selectLang(lang.id)}
-                  className={`flex items-center gap-1.5 text-xs font-sans px-3.5 py-1.5 rounded-full border transition-all cursor-pointer ${
+                  className={`flex items-center gap-1.5 text-xs font-sans px-3.5 py-1.5 rounded-full border transition-colors cursor-pointer ${
                     selectedLangs.includes(lang.id)
                       ? "bg-white text-black border-white font-medium shadow-sm"
                       : "liquid-glass border-white/10 text-neutral-400 hover:text-white hover:border-white/25"
@@ -257,11 +260,12 @@ export function TestModePanel() {
               {VOICE_SPEAKERS.map((spk) => (
                 <button
                   key={spk.id}
+                  type="button"
                   onClick={() => {
                     setSelectedSpeaker(spk.id);
                     localStorage.setItem("vaani_tts_speaker", spk.id);
                   }}
-                  className={`flex items-center gap-1.5 text-xs font-sans px-3.5 py-1.5 rounded-full border transition-all cursor-pointer ${
+                  className={`flex items-center gap-1.5 text-xs font-sans px-3.5 py-1.5 rounded-full border transition-colors cursor-pointer ${
                     selectedSpeaker === spk.id
                       ? "bg-white text-black border-white font-medium shadow-sm"
                       : "liquid-glass border-white/10 text-neutral-400 hover:text-white hover:border-white/25"
@@ -277,9 +281,10 @@ export function TestModePanel() {
           {/* Run button + timing stats */}
           <div className="flex items-center gap-4 pt-1">
             <button
+              type="button"
               onClick={handleRun}
               disabled={!text.trim() || selectedLangs.length === 0 || loading}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold text-black bg-white hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-sm"
+              className="flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold text-black bg-white hover:bg-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer shadow-sm"
             >
               {loading ? (
                 <CircleNotch className="w-3.5 h-3.5 animate-spin" />
@@ -345,7 +350,7 @@ export function TestModePanel() {
                         <button
                           type="button"
                           onClick={() => playAudio(idx)}
-                          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
+                          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
                             isPlaying
                               ? "bg-[#2DD4BF] text-black border-[#2DD4BF]"
                               : "bg-white/10 hover:bg-white/20 text-white border-white/10"

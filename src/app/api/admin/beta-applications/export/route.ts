@@ -18,15 +18,24 @@ export async function GET(req: NextRequest) {
     await connectToDatabase();
     const applications = await BetaApplication.find(buildBetaApplicationQuery({ status, search })).sort({ createdAt: -1 }).lean();
 
+    type ExportApp = {
+      _id?: { toString(): string };
+      name?: string;
+      email?: string;
+      status?: string;
+      interests?: string[];
+      createdAt?: Date | string;
+    };
+
     const csvRows = [
       ["id", "name", "email", "status", "interests", "createdAt"],
-      ...applications.map((app) => [
-        String((app as any)._id ?? ""),
-        String((app as any).name ?? ""),
-        String((app as any).email ?? ""),
-        String((app as any).status ?? ""),
-        Array.isArray((app as any).interests) ? (app as any).interests.join("|") : "",
-        (app as any).createdAt ? new Date((app as any).createdAt).toISOString() : "",
+      ...(applications as unknown as ExportApp[]).map((app) => [
+        String(app._id ?? ""),
+        String(app.name ?? ""),
+        String(app.email ?? ""),
+        String(app.status ?? ""),
+        Array.isArray(app.interests) ? app.interests.join("|") : "",
+        app.createdAt ? new Date(app.createdAt).toISOString() : "",
       ]),
     ];
 

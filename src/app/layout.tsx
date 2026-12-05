@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Syne, DM_Sans, JetBrains_Mono, Inter, Playfair_Display } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
-import { headers } from "next/headers";
 import { VaaniToaster } from "./VaaniToaster";
+import { ThemeProvider } from "./ThemeProvider";
 import "./globals.css";
 
 const inter = Inter({
@@ -64,11 +64,13 @@ export default function RootLayout({
         <link rel="manifest" href="/site.webmanifest" />
         <meta name="theme-color" content="#000000" />
       </head>
-      <body suppressHydrationWarning className="min-h-screen bg-[var(--background)] text-[var(--foreground)] font-sans">
-        <ClerkProvider publishableKey={process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}>
-          {children}
-        </ClerkProvider>
-        <VaaniToaster />
+      <body suppressHydrationWarning className="min-h-screen bg-background text-foreground font-sans">
+        <ThemeProvider>
+          <ClerkProvider publishableKey={process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}>
+            {children}
+          </ClerkProvider>
+          <VaaniToaster />
+        </ThemeProvider>
       </body>
     </html>
   );

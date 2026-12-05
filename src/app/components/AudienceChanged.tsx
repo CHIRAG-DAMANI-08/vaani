@@ -43,7 +43,7 @@ export const AudienceChanged = () => {
           className="mt-6 text-base md:text-lg text-[var(--landing-muted)] max-w-2xl mx-auto leading-relaxed"
         >
           Live audiences are global, multilingual, and impatient. Old
-          workflows can't keep up.
+          workflows can&apos;t keep up.
         </motion.p>
 
         <div className="grid md:grid-cols-3 gap-6 mt-20">

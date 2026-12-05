@@ -1,11 +1,12 @@
 "use client";
 
-import { useSignUp, useAuth, useClerk } from "@clerk/nextjs";
+import { useSignUp, useAuth } from "@clerk/nextjs";
 import { logger } from "@/lib/logger";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Eye, EyeSlash, CircleNotch } from "@phosphor-icons/react";
+import { AlreadySignedInRedirect } from "../../AlreadySignedInRedirect";
 
 export default function SignUpPage() {
   const { signUp, errors, fetchStatus } = useSignUp();
@@ -17,11 +18,10 @@ export default function SignUpPage() {
 
   const isLoading = fetchStatus === "fetching" || !isLoaded;
 
-  // Already signed in — bounce to the dashboard instead of showing the form.
-  useEffect(() => {
-    if (isLoaded && isSignedIn) router.replace("/dashboard");
-  }, [isLoaded, isSignedIn, router]);
-  if (isLoaded && isSignedIn) return null;
+  // Already signed in — sync session cookie before navigating to dashboard.
+  if (isLoaded && isSignedIn) {
+    return <AlreadySignedInRedirect />;
+  }
 
   const handleSubmit = async (formData: FormData) => {
     const emailAddress = formData.get("email") as string;
@@ -60,8 +60,15 @@ export default function SignUpPage() {
     setGoogleLoading(true);
     setOauthError("");
     try {
-      if ("authenticateWithRedirect" in signUp && typeof (signUp as any).authenticateWithRedirect === "function") {
-        await (signUp as any).authenticateWithRedirect({
+      const legacySignUp = signUp as unknown as {
+        authenticateWithRedirect?: (opts: {
+          strategy: string;
+          redirectUrl: string;
+          redirectUrlComplete: string;
+        }) => Promise<void>;
+      };
+      if (typeof legacySignUp.authenticateWithRedirect === "function") {
+        await legacySignUp.authenticateWithRedirect({
           strategy: "oauth_google",
           redirectUrl: "/sso-callback",
           redirectUrlComplete: "/dashboard",

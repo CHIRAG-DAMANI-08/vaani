@@ -2,8 +2,6 @@
 import { z } from "zod";
 import disposableDomains from "disposable-email-domains";
 
-const PLUS_IN_LOCAL = /^[^@]*[+][^@]*@/;
-
 const ROLE_LOCAL_PARTS = new Set([
   "admin", "administrator", "info", "support", "help",
   "sales", "marketing", "noreply", "no-reply", "donotreply",
